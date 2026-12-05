@@ -1,0 +1,62 @@
+# ---- OS / editor ----
+.DS_Store
+.idea/
+.vscode/
+*.swp
+
+# ---- Python ----
+__pycache__/
+*.py[cod]
+venv/
+.venv/
+.coverage
+*.egg-info/
+
+# ---- Django (폴더 이름과 무관하게) ----
+**/db.sqlite3
+**/media/
+
+# ---- Edge runtime output (폴더 이름과 무관하게) ----
+**/yolov5/runs/
+**/spool/
+**/*.onnx
+**/edge/config.yaml
+*.jsonl.log
+edge_metrics*.jsonl
+
+# ---- Secrets ----
+.env
+*.env
+private/
+
+# ---- Unity ----
+unity-virtual-world/[Ll]ibrary/
+unity-virtual-world/[Tt]emp/
+unity-virtual-world/[Oo]bj/
+unity-virtual-world/[Bb]uild/
+unity-virtual-world/[Bb]uilds/
+unity-virtual-world/[Ll]ogs/
+unity-virtual-world/[Uu]ser[Ss]ettings/
+unity-virtual-world/[Mm]emoryCaptures/
+unity-virtual-world/*.csproj
+unity-virtual-world/*.sln
+unity-virtual-world/*.slnx
+unity-virtual-world/.vs/
+
+# ---- Android ----
+Client_System/.gradle/
+Client_System/build/
+Client_System/app/build/
+Client_System/local.properties
+Client_System/captures/
+
+# ---- Large generated / downloaded data ----
+dataset/
+asset-gen/raw/
+eval/out/
+# 원본 다운로드(CC0 텍스처 zip, HDRI) — Unity로 옮긴 것만 커밋
+/assets/
+
+# ---- Tool caches ----
+.pytest_cache/
+.ruff_cache/
