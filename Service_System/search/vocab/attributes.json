@@ -1,0 +1,158 @@
+{
+  "version": 1,
+  "fields": {
+    "gender": {
+      "ko": "성별",
+      "values": {
+        "male":   {"ko": "남성"},
+        "female": {"ko": "여성"}
+      }
+    },
+    "age_group": {
+      "ko": "연령대",
+      "values": {
+        "child":  {"ko": "아동"},
+        "young":  {"ko": "청년(20~30대)"},
+        "middle": {"ko": "중년(40~50대)"},
+        "senior": {"ko": "노년(60대+)"}
+      }
+    },
+    "top_type": {
+      "ko": "상의 종류",
+      "values": {
+        "tshirt":   {"ko": "티셔츠",     "en": "a {c}t-shirt"},
+        "shirt":    {"ko": "셔츠",       "en": "a {c}shirt"},
+        "hoodie":   {"ko": "후드티",     "en": "a {c}hoodie"},
+        "jacket":   {"ko": "재킷·점퍼",  "en": "a {c}jacket"},
+        "padding":  {"ko": "패딩",       "en": "a {c}padded jacket"},
+        "coat":     {"ko": "코트",       "en": "a {c}coat"},
+        "cardigan": {"ko": "가디건",     "en": "a {c}cardigan"}
+      }
+    },
+    "top_color": {"ko": "상의 색", "palette": "colors"},
+    "bottom_type": {
+      "ko": "하의 종류",
+      "values": {
+        "pants":  {"ko": "긴바지", "en": "{c}pants"},
+        "jeans":  {"ko": "청바지", "en": "{c}jeans"},
+        "shorts": {"ko": "반바지", "en": "{c}shorts"},
+        "skirt":  {"ko": "치마",   "en": "a {c}skirt"}
+      }
+    },
+    "bottom_color": {"ko": "하의 색", "palette": "colors"},
+    "hat": {
+      "ko": "모자",
+      "values": {
+        "none":   {"ko": "없음",          "en": ""},
+        "cap":    {"ko": "야구모자",      "en": "a cap"},
+        "beanie": {"ko": "털모자",        "en": "a beanie"},
+        "hat":    {"ko": "중절모·벙거지", "en": "a hat"}
+      }
+    },
+    "bag": {
+      "ko": "가방",
+      "values": {
+        "none":     {"ko": "없음",          "en": ""},
+        "backpack": {"ko": "백팩",          "en": "a backpack"},
+        "handbag":  {"ko": "핸드백",        "en": "a handbag"},
+        "shoulder": {"ko": "숄더백·크로스백", "en": "a shoulder bag"},
+        "suitcase": {"ko": "캐리어",        "en": "a suitcase"}
+      }
+    },
+    "carry": {
+      "ko": "소지품",
+      "values": {
+        "none":     {"ko": "없음",   "en": ""},
+        "cane":     {"ko": "지팡이", "en": "a cane"},
+        "umbrella": {"ko": "우산",   "en": "an umbrella"}
+      }
+    }
+  },
+  "colors": {
+    "black":  {"ko": "검정",   "en": "black"},
+    "white":  {"ko": "흰색",   "en": "white"},
+    "gray":   {"ko": "회색",   "en": "gray"},
+    "red":    {"ko": "빨강",   "en": "red"},
+    "orange": {"ko": "주황",   "en": "orange"},
+    "yellow": {"ko": "노랑",   "en": "yellow"},
+    "green":  {"ko": "초록",   "en": "green"},
+    "blue":   {"ko": "파랑",   "en": "blue"},
+    "navy":   {"ko": "남색",   "en": "navy"},
+    "purple": {"ko": "보라",   "en": "purple"},
+    "pink":   {"ko": "분홍",   "en": "pink"},
+    "brown":  {"ko": "갈색",   "en": "brown"},
+    "beige":  {"ko": "베이지", "en": "beige"}
+  },
+  "unknown_value": "unknown",
+  "similarity": {
+    "colors": [
+      ["navy", "blue", 0.6],
+      ["gray", "white", 0.4],
+      ["gray", "black", 0.4],
+      ["beige", "brown", 0.5],
+      ["beige", "white", 0.4],
+      ["orange", "red", 0.5],
+      ["pink", "red", 0.4],
+      ["purple", "navy", 0.3],
+      ["navy", "black", 0.3]
+    ],
+    "top_type": [
+      ["jacket", "padding", 0.5],
+      ["jacket", "coat", 0.4],
+      ["padding", "coat", 0.4],
+      ["cardigan", "jacket", 0.3],
+      ["hoodie", "jacket", 0.3],
+      ["tshirt", "shirt", 0.4]
+    ],
+    "bottom_type": [
+      ["pants", "jeans", 0.5]
+    ],
+    "bag": [
+      ["handbag", "shoulder", 0.6],
+      ["backpack", "shoulder", 0.3]
+    ],
+    "unknown_score": 0.3
+  },
+  "score_weights": {
+    "top_color": 0.24,
+    "bottom_color": 0.19,
+    "gender": 0.15,
+    "age_group": 0.15,
+    "top_type": 0.10,
+    "bottom_type": 0.05,
+    "carry": 0.07,
+    "bag": 0.03,
+    "hat": 0.02
+  },
+  "sentence": {
+    "subject": {
+      "child":  {"male": "a boy",              "female": "a girl",               "unknown": "a child"},
+      "young":  {"male": "a young man",        "female": "a young woman",        "unknown": "a young person"},
+      "middle": {"male": "a middle-aged man",  "female": "a middle-aged woman",  "unknown": "a middle-aged person"},
+      "senior": {"male": "an elderly man",     "female": "an elderly woman",     "unknown": "an elderly person"},
+      "unknown":{"male": "a man",              "female": "a woman",              "unknown": "a person"}
+    },
+    "test_vectors": [
+      {
+        "attrs": {"gender": "male", "age_group": "senior", "top_type": "padding", "top_color": "gray", "bottom_type": "pants", "bottom_color": "black", "hat": "none", "bag": "none", "carry": "cane"},
+        "sentence": "a photo of an elderly man wearing a gray padded jacket and black pants, carrying a cane."
+      },
+      {
+        "attrs": {"gender": "female", "age_group": "young", "top_type": "hoodie", "top_color": "orange", "bottom_type": "jeans", "bottom_color": "blue", "hat": "cap", "bag": "backpack", "carry": "umbrella"},
+        "sentence": "a photo of a young woman wearing an orange hoodie, blue jeans and a cap, carrying a backpack and an umbrella."
+      },
+      {
+        "attrs": {"gender": null, "age_group": null, "top_type": null, "top_color": "red", "bottom_type": "skirt", "bottom_color": null},
+        "sentence": "a photo of a person wearing a red top and a skirt."
+      },
+      {
+        "attrs": {"gender": "male", "age_group": "child", "top_type": "unknown", "top_color": "unknown", "bottom_type": "shorts", "bottom_color": "navy", "bag": "unknown"},
+        "sentence": "a photo of a boy wearing navy shorts."
+      },
+      {
+        "attrs": {},
+        "sentence": "a photo of a person."
+      }
+    ]
+  }
+}

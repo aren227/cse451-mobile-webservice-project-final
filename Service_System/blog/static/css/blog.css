@@ -61,3 +61,71 @@ h1, h2, h3, h4 {
 .blog-image-list {
     object-fit: cover;
 }
+/* 상단 메뉴 */
+.nav-links a, .nav-links .btn-link {
+    color: #ffffff;
+    margin-right: 16px;
+    font-size: 13pt;
+    padding: 0;
+}
+
+.nav-logout {
+    display: inline;
+}
+
+/* 목격 기록 Image blog */
+.sighting-filter {
+    margin-bottom: 12px;
+}
+
+.sighting-filter .form-control {
+    margin: 0 4px 6px 0;
+}
+
+.sighting-item {
+    margin-bottom: 24px;
+    overflow: hidden;
+}
+
+.sighting-thumb {
+    float: left;
+    height: 128px;
+    max-width: 96px;
+    object-fit: cover;
+    margin-right: 16px;
+    border: 1px solid #ddd;
+}
+
+.sighting-body h3 {
+    font-family: inherit;
+    font-size: 15pt;
+    margin-top: 4px;
+}
+
+.sighting-body h3 a, .sighting-body h3 a:visited {
+    color: #000000;
+}
+
+.sighting-body .track {
+    color: #828282;
+    font-size: 9pt;
+}
+
+.sighting-images img {
+    margin: 0 8px 12px 0;
+    border: 1px solid #ddd;
+    vertical-align: top;
+}
+
+.sighting-crop {
+    height: 256px;
+}
+
+.sighting-frame {
+    max-width: 100%;
+    width: 480px;
+}
+
+.attr-table th {
+    width: 140px;
+}

@@ -1,8 +1,10 @@
 [run]
-source = blog
+source = blog,search
 omit =
     blog/migrations/*
+    search/migrations/*
+    search/tests/*
 
 [html]
 directory = htmlcov
-title = PhotoBlogServer API Test Coverage
+title = Service_System API Test Coverage

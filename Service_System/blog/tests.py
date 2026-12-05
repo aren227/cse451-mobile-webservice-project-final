@@ -369,3 +369,42 @@ class ChangeDetectionApiTest(TestCase):
 
         self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
         self.assertTrue(Post.objects.exists())
+
+
+@override_settings(MEDIA_ROOT=TEMP_MEDIA_ROOT)
+class PostPermissionTest(TestCase):
+    """글 작성·수정은 로그인 필수, 남의 글 수정·삭제는 작성자 또는 관리자만 (리뷰 B8)"""
+
+    def setUp(self):
+        self.author = User.objects.create_user('author', password='pass1234!')
+        self.other = User.objects.create_user('other', password='pass1234!')
+        self.staff = User.objects.create_user('staff', password='pass1234!', is_staff=True)
+        self.post = Post.objects.create(author=self.author, title='mine', text='t', published_date=timezone.now())
+
+    def token_client(self, user):
+        client = APIClient()
+        client.credentials(HTTP_AUTHORIZATION='Token ' + Token.objects.create(user=user).key)
+        return client
+
+    def test_anonymous_post_new_redirects_to_login(self):
+        response = self.client.post(reverse('post_new'), {'title': 'x', 'text': 'y'})
+        self.assertRedirects(response, '/accounts/login/?next=/post/new/')
+        self.assertEqual(Post.objects.count(), 1)
+
+    def test_other_user_cannot_edit_on_web(self):
+        self.client.force_login(self.other)
+        url = reverse('post_edit', kwargs={'pk': self.post.pk})
+        self.assertEqual(self.client.post(url, {'title': 'hacked', 'text': 'x'}).status_code, 403)
+        self.post.refresh_from_db()
+        self.assertEqual(self.post.title, 'mine')
+        self.client.force_login(self.staff)
+        self.assertEqual(self.client.get(url).status_code, 200)
+
+    def test_api_update_delete_only_author_or_staff(self):
+        url = f'{API_LIST_URL}{self.post.pk}/'
+        other = self.token_client(self.other)
+        self.assertEqual(other.patch(url, {'title': 'hacked'}, format='json').status_code, 403)
+        self.assertEqual(other.delete(url).status_code, 403)
+        self.assertEqual(other.get(url).status_code, 200)  # 조회는 그대로
+        self.assertEqual(self.token_client(self.staff).delete(url).status_code, 204)
+        self.assertFalse(Post.objects.exists())

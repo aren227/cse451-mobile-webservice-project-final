@@ -1,0 +1,44 @@
+{% extends 'blog/base.html' %}
+
+{% block content %}
+    <h2>목격 기록</h2>
+    <form method="get" class="form-inline sighting-filter">
+        <select name="camera" class="form-control">
+            <option value="">전체 카메라</option>
+            {% for c in cameras %}
+            <option value="{{ c.code }}" {% if c.code == camera %}selected{% endif %}>{{ c.code }} {{ c.name }}</option>
+            {% endfor %}
+        </select>
+        <input type="datetime-local" name="from" value="{{ t_from }}" class="form-control" title="시작 시각">
+        <input type="datetime-local" name="to" value="{{ t_to }}" class="form-control" title="끝 시각">
+        <button type="submit" class="btn btn-default">검색</button>
+    </form>
+    <p class="date">{{ page_obj.paginator.count }}건</p>
+
+    {% for s in page_obj %}
+    <div class="post sighting-item">
+        <a href="{% url 'sighting_detail' pk=s.pk %}">
+            <img src="{% url 'sighting-image' s.pk %}" class="rounded sighting-thumb" alt="목격 #{{ s.pk }}">
+        </a>
+        <div class="sighting-body">
+            <div class="date">{{ s.t_best|date:"Y-m-d H:i:s" }} · {{ s.camera.code }} {{ s.camera.name }}</div>
+            <h3><a href="{% url 'sighting_detail' pk=s.pk %}">#{{ s.pk }} {{ s.description_ko|default:s.sentence_en }}</a></h3>
+            <p class="track">{{ s.track_id }}</p>
+        </div>
+    </div>
+    {% empty %}
+    <p>목격 기록이 없습니다.</p>
+    {% endfor %}
+
+    {% if page_obj.has_other_pages %}
+    <ul class="pager">
+        {% if page_obj.has_previous %}
+        <li><a href="?{% if query %}{{ query }}&{% endif %}page={{ page_obj.previous_page_number }}">이전</a></li>
+        {% endif %}
+        <li>{{ page_obj.number }} / {{ page_obj.paginator.num_pages }}</li>
+        {% if page_obj.has_next %}
+        <li><a href="?{% if query %}{{ query }}&{% endif %}page={{ page_obj.next_page_number }}">다음</a></li>
+        {% endif %}
+    </ul>
+    {% endif %}
+{% endblock %}

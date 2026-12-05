@@ -1,0 +1,27 @@
+{% extends 'blog/base.html' %}
+
+{% block content %}
+<div class="post">
+    <div class="date">{{ s.t_best|date:"Y-m-d H:i:s" }} · {{ s.camera.code }} {{ s.camera.name }}</div>
+    <h2>목격 #{{ s.pk }}</h2>
+    <p>{{ s.description_ko|default:"(설명 없음)" }}</p>
+    <p class="date">{{ s.sentence_en }}</p>
+
+    <div class="sighting-images">
+        <img src="{% url 'sighting-image' s.pk %}" class="rounded sighting-crop" alt="크롭">
+        <img src="{% url 'sighting-frame' s.pk %}" class="rounded sighting-frame" alt="전체 프레임">
+    </div>
+
+    <table class="table table-condensed attr-table">
+        {% for name, value in attrs %}
+        <tr><th>{{ name }}</th><td>{{ value }}</td></tr>
+        {% endfor %}
+        <tr><th>YOLO 물체</th><td>{{ s.yolo_items|join:", "|default:"-" }}</td></tr>
+        <tr><th>트랙</th><td>{{ s.track_id }} ({{ s.edge_id }})</td></tr>
+        <tr><th>등장 구간</th><td>{{ s.t_start|date:"H:i:s" }} ~ {{ s.t_end|date:"H:i:s" }}</td></tr>
+        <tr><th>bbox</th><td>{{ s.bbox }} / {{ s.frame_w }}×{{ s.frame_h }}{% if s.frame_idx is not None %} · frame {{ s.frame_idx }}{% endif %}</td></tr>
+        <tr><th>베스트샷 점수</th><td>{{ s.quality|default:"-" }}</td></tr>
+    </table>
+    <a class="btn btn-default" href="{% url 'sighting_list' %}">목록</a>
+</div>
+{% endblock %}

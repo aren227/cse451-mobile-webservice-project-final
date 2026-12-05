@@ -10,7 +10,11 @@ For the full list of settings and their values, see
 https://docs.djangoproject.com/en/6.0/ref/settings/
 """
 
+import os
+import sys
 from pathlib import Path
+
+from django.core.exceptions import ImproperlyConfigured
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -19,13 +23,20 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 # Quick-start development settings - unsuitable for production
 # See https://docs.djangoproject.com/en/6.0/howto/deployment/checklist/
 
-# SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = 'REMOVED'  # 원본의 하드코딩 키는 레포에 올리지 않음
+# DEBUG는 기본 꺼짐. 로컬 개발은 export DJANGO_DEBUG=1
+DEBUG = os.environ.get('DJANGO_DEBUG', '').strip().lower() in ('1', 'true', 'yes', 'on')
 
-# SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = True
+# 비밀키는 환경변수로 받음. 개발용 키는 DEBUG일 때와 manage.py test 때만 허용 (배포 때 빠뜨리면 바로 에러)
+TESTING = len(sys.argv) > 1 and sys.argv[1] == 'test'
+SECRET_KEY = os.environ.get('DJANGO_SECRET_KEY', '')
+if not SECRET_KEY:
+    if not (DEBUG or TESTING):
+        raise ImproperlyConfigured('DJANGO_SECRET_KEY 환경변수가 필요합니다 (로컬 개발은 DJANGO_DEBUG=1).')
+    SECRET_KEY = 'django-insecure-local-dev-only-change-me'
 
+# 기본 호스트 + DJANGO_ALLOWED_HOSTS(쉼표 구분)로 추가
 ALLOWED_HOSTS = ['127.0.0.1', 'localhost', '10.0.2.2', '.pythonanywhere.com']
+ALLOWED_HOSTS += [h.strip() for h in os.environ.get('DJANGO_ALLOWED_HOSTS', '').split(',') if h.strip()]
 
 
 # Application definition
@@ -38,6 +49,7 @@ INSTALLED_APPS = [
     'django.contrib.messages',
     'django.contrib.staticfiles',
     'blog',
+    'search',
     'rest_framework',
     'rest_framework.authtoken',
 ]
@@ -134,4 +146,33 @@ REST_FRAMEWORK = {
         'rest_framework.permissions.IsAuthenticatedOrReadOnly',
     ],
     'PAGE_SIZE': 10
+}
+
+# Post API는 중간 프로젝트처럼 배열 그대로 응답 (search 앱은 뷰마다 페이지네이션 지정)
+SILENCED_SYSTEM_CHECKS = ['rest_framework.W001']
+
+# 웹 화면(목격 기록 Image blog) 로그인
+LOGIN_URL = '/accounts/login/'
+LOGIN_REDIRECT_URL = '/sightings/'
+LOGOUT_REDIRECT_URL = '/'
+
+# 검색 조정값 (튜닝할 값은 모두 여기, search/scoring.py의 conf()로 읽음). (잠정) = Unity S1 실제 데이터로 다시 맞출 값
+SEARCH_CONFIG = {
+    # 목격 기록 점수 S = W_ATTR·attr + W_IMG·img (0~1, 검색어에 지정한 속성이 없으면 S = img)
+    'W_ATTR': 0.55,            # 속성 점수 가중치 (잠정)
+    'W_IMG': 0.45,             # 외형 점수 가중치: 검색어 문장 ↔ 크롭 이미지 (잠정)
+    'ATTR_WEIGHTS': None,      # 속성 필드별 가중치. None이면 attributes.json의 score_weights
+    # img = clip((cos(검색어, 이미지) − COS_LO) / (COS_HI − COS_LO), 0, 1). 실제 CLIP 텍스트→이미지 코사인은 0.2~0.35
+    'COS_LO': 0.15,            # 이 코사인 이하는 외형 점수 0 (잠정)
+    'COS_HI': 0.35,            # 이 코사인 이상은 외형 점수 1 (잠정)
+    'MIN_SCORE': 0.4,          # 후보 최소 점수: 묶음 최고 S가 이보다 낮으면 후보 아님 (다 빠지면 "유사 후보 없음", 잠정)
+    'ALERT_SCORE': 0.65,       # 새 목격 알림 기준: 그 기록의 S (잠정)
+    'SAME_PERSON_COS': 0.85,   # 같은 사람 외형 기준: 묶음 평균 이미지 임베딩과의 코사인 (동선 묶기, 잠정)
+    'TIME_MARGIN_MIN': 30,     # 후보 범위: t_best >= 실종 시각 − 30분
+    'DEFAULT_RADIUS_M': 300.0,  # 수색 반경 기본값 (m). 후보 범위: 거리 <= 반경 + V_MAX·경과시간
+    'V_MAX': 1.5,              # 걷는 속도 상한 (m/s)
+    'V_SLACK': 1.3,            # 이동 가능 조건: 거리 <= V_MAX·V_SLACK·|Δt| + D_SLACK_M
+    'D_SLACK_M': 15.0,         # 카메라 화면 안에서 사람이 서 있는 위치 오차 (m)
+    'GROUP_POOL': 200,         # 같은 사람 묶기 대상: S 상위 기록 수
+    'TOP_N': 5,                # 후보 수
 }
