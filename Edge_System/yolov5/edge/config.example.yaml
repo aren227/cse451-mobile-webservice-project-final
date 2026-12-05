@@ -1,0 +1,83 @@
+# 에지 설정 예시 — 복사해서 사용: cp edge/config.example.yaml edge/config.yaml
+# 상대 경로는 Edge_System/yolov5/ 기준. 서버 계정: 환경변수 EDGE_PASSWORD 필수(기본값 없음), EDGE_USERNAME (기본 edge1)
+
+edge_id: edge-1            # 평가 실행은 다르게 (예: edge-eval-S1). CLI --edge-id 로 덮어쓰기 가능
+mode: file                 # file(평가) | rtsp(시연)
+
+# --- 파일 모드 ---
+manifest: ../../dataset/S1/manifest.json   # start_time·fps·카메라 영상 경로 (목격 시각 = start_time + frame_idx/fps)
+                                           # 최대 속도로 모든 샘플 프레임 처리 (실시간 시험은 RTSP 모드로)
+start_time: null           # manifest가 없을 때 기준 시각 (예: "2026-12-05T14:00:00+09:00", 없으면 실행 시각)
+
+# cameras를 비우면 manifest의 모든 카메라. source를 비우면 manifest의 video 사용
+cameras:
+  - id: cam01
+  - id: cam02
+#  RTSP 모드 예시 (tools/stream_feeds.sh 로 MediaMTX에 재생 중일 때)
+#  - {id: cam01, source: rtsp://localhost:8554/cam01}
+#  - {id: cam02, source: rtsp://localhost:8554/cam02}
+
+server:
+  host: http://127.0.0.1:8000
+  enabled: true            # false면 업로드 없이 로그만. true면 시작 때 로그인이 안 되면 바로 종료
+  timeout: 10
+
+detector:
+  weights: yolov5s.pt      # COCO pretrained
+  device: mps
+  imgsz: 640
+  conf: 0.2                # NMS 기준 (낮은 conf 검출은 추적기 2단계 매칭에만 사용)
+  iou: 0.45
+  half: false
+  # classes: all           # COCO 80클래스 전부 검출 (--all-classes 와 같음, 요구조건 1-2 증빙용)
+  detect_fps: 5            # 카메라당 검출 fps (15fps 영상이면 3프레임마다 1장)
+
+tracker:
+  min_hits: 3              # 트랙 시작: 3프레임 연속 검출
+  lost_sec: 1.5            # 트랙 종료: 1.5초 동안 안 보임
+  high_conf: 0.4           # 새 트랙 생성·1단계 매칭 기준 conf
+  match_iou: 0.2
+  low_match_iou: 0.4
+
+events:
+  min_track_sec: 1.0       # 업로드 조건: 트랙 길이 ≥ 1초
+  min_box_h: 80            # 업로드 조건: 최대 bbox 높이 ≥ 80px
+  max_track_sec: 20        # 이보다 오래 이어지면 중간에 한 번 전송
+  final_improve: 0.1       # 중간 전송 후 종료 때 품질이 10% 이상 좋아졌으면 다시 전송
+  item_conf: 0.3           # 가방·우산 검출 conf
+  item_ioa: 0.3            # 소지품 박스가 사람 박스와 이 비율 이상 겹치면 그 사람 소지품
+
+bestshot:
+  size_ref: 0.5            # bbox 세로가 화면의 50% 이상이면 크기 점수 1
+  ratio: [1.8, 3.5]        # 사람 박스 세로/가로 비 정상 범위
+  edge_penalty: 0.4        # 화면 가장자리에 닿으면 곱하는 값
+
+crop:
+  margin: 0.1              # bbox 10% 여유
+  height: 256              # 업로드 크롭 세로 px
+  frame_width: 640         # 업로드 전체 프레임 가로 px
+
+ai:
+  queue_size: 32           # RTSP 크롭 큐 크기. 품질 높은 크롭부터 처리, 넘치면 품질 가장 낮은 크롭을 버림. 파일 모드는 제한 없음(평가 데이터 보존)
+
+vlm:
+  backend: ollama          # ollama | none(속성 unknown, 테스트용)
+  model: qwen3-vl:4b-instruct
+  host: http://127.0.0.1:11434
+  timeout: 60
+  keep_alive: 30m
+
+clip:
+  model: ViT-B-32
+  pretrained: laion2b_s34b_b79k
+  device: mps
+
+search_jobs:
+  enabled: true
+  interval: 2              # 초
+
+metrics:
+  path: runs/edge/edge_metrics.jsonl
+  interval: 10             # 초
+
+drain_timeout: 300         # RTSP 종료 때 크롭 큐(VLM·업로드) 최대 대기(초). 파일 모드는 끝까지 처리
