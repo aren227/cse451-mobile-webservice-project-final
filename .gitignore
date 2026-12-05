@@ -15,6 +15,8 @@ venv/
 # ---- Django (폴더 이름과 무관하게) ----
 **/db.sqlite3
 **/media/
+# collectstatic 결과 (배포 서버에서 매번 생성)
+**/staticfiles/
 
 # ---- Edge runtime output (폴더 이름과 무관하게) ----
 **/yolov5/runs/
@@ -23,6 +25,15 @@ venv/
 **/edge/config.yaml
 *.jsonl.log
 edge_metrics*.jsonl
+
+# ---- 보고서 작업물·내부 문서 (로컬에만, 레포에 올리지 않음) ----
+/docs/
+/PLAN.md
+/FinalTerm. 계획서*.pptx
+/FinalTerm. 보고서(양식)*.pptx
+/asset-gen/qc/
+.pytest_cache/
+.ruff_cache/
 
 # ---- Secrets ----
 .env
