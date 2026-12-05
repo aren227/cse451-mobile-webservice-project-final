@@ -4,36 +4,78 @@
 
     <!-- 인터넷 접근 권한 -->
     <uses-permission android:name="android.permission.INTERNET" />
-    <!-- 감시 모드: 침입 알림과 백그라운드 폴링(포그라운드 서비스) -->
+    <!-- 새 목격 알림과 백그라운드 폴링(포그라운드 서비스) -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
-    <!-- 저장공간 접근을 위한 권한 -->
-    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />
-    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
-    <uses-permission
-        android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
-        tools:ignore="ScopedStorage" />
 
+    <!-- 토큰이 든 설정이 클라우드 백업·기기 이전에 포함되지 않게: allowBackup=false + 제외 규칙(xml/) -->
     <application
-        android:networkSecurityConfig="@xml/network_security_config"
-        android:allowBackup="true"
+        android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
+        android:networkSecurityConfig="@xml/network_security_config"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
-        android:theme="@style/Theme.PhotoViewer">
+        android:theme="@style/Theme.PhotoViewer"
+        tools:targetApi="31">
+        <!-- 1. 수색 목록 (토큰이 없으면 로그인 화면으로) -->
         <activity
             android:name=".MainActivity"
-            android:exported="true">
+            android:screenOrientation="portrait"
+            android:exported="true"
+            android:launchMode="singleTop">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
 
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- 0. 로그인/서버 설정 -->
+        <activity
+            android:name=".LoginActivity"
+            android:screenOrientation="portrait"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
+        <!-- 2. 수색 생성 (인상착의 폼) -->
+        <activity
+            android:name=".CreateCaseActivity"
+            android:screenOrientation="portrait"
+            android:exported="false"
+            android:parentActivityName=".MainActivity"
+            android:windowSoftInputMode="adjustResize" />
+        <!-- 3. 후보 목록 -->
+        <activity
+            android:name=".CandidatesActivity"
+            android:screenOrientation="portrait"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:parentActivityName=".MainActivity" />
+        <!-- 4. 인물 상세 -->
+        <activity
+            android:name=".PersonDetailActivity"
+            android:screenOrientation="portrait"
+            android:exported="false"
+            android:parentActivityName=".CandidatesActivity" />
+        <!-- 목격 기록 (이미지 목록) / 상세 -->
+        <activity
+            android:name=".SightingListActivity"
+            android:screenOrientation="portrait"
+            android:exported="false"
+            android:parentActivityName=".MainActivity" />
+        <activity
+            android:name=".SightingDetailActivity"
+            android:screenOrientation="portrait"
+            android:exported="false" />
+        <!-- 알림 목록 -->
+        <activity
+            android:name=".AlertsActivity"
+            android:screenOrientation="portrait"
+            android:exported="false"
+            android:parentActivityName=".MainActivity" />
+        <!-- 5. 새 목격 알림 폴링 -->
         <service
             android:name=".MonitorService"
             android:exported="false"

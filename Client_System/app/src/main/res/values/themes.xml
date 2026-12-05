@@ -1,9 +1,32 @@
 <resources xmlns:tools="http://schemas.android.com/tools">
-    <!-- Base application theme. -->
-    <style name="Base.Theme.PhotoViewer" parent="Theme.Material3.DayNight.NoActionBar">
-        <!-- Customize your light theme here. -->
-        <!-- <item name="colorPrimary">@color/my_light_primary</item> -->
+    <!-- 앱 테마 (밝은 테마 고정) -->
+    <style name="Base.Theme.PhotoViewer" parent="Theme.Material3.Light.NoActionBar">
+        <item name="colorPrimary">@color/primary</item>
+        <item name="colorOnPrimary">@color/white</item>
+        <item name="colorPrimaryContainer">#D6E4F2</item>
+        <item name="colorOnPrimaryContainer">#0B2540</item>
+        <item name="colorSecondary">@color/accent</item>
+        <item name="colorSecondaryContainer">#FFE0CC</item>
+        <item name="android:windowBackground">@color/bg</item>
     </style>
 
     <style name="Theme.PhotoViewer" parent="Base.Theme.PhotoViewer" />
+
+    <style name="SectionTitle">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:paddingTop">18dp</item>
+        <item name="android:paddingBottom">6dp</item>
+        <item name="android:textSize">15sp</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:textColor">@color/primary</item>
+    </style>
+
+    <style name="FieldLabel">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:paddingTop">10dp</item>
+        <item name="android:textSize">13sp</item>
+        <item name="android:textColor">@color/text_sub</item>
+    </style>
 </resources>

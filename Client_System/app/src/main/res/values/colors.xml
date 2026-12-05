@@ -2,4 +2,15 @@
 <resources>
     <color name="black">#FF000000</color>
     <color name="white">#FFFFFFFF</color>
+    <color name="primary">#1F4E79</color>
+    <color name="accent">#E65100</color>
+    <color name="bg">#F3F5F7</color>
+    <color name="text_sub">#5F6B76</color>
+    <color name="alert">#D32F2F</color>
+    <color name="placeholder">#E3E7EB</color>
+    <!-- 속성 칩: 일치 / 부분 일치 / 불일치 / 알 수 없음 -->
+    <color name="chip_match">#2E7D32</color>
+    <color name="chip_partial">#FFB300</color>
+    <color name="chip_mismatch">#C9CDD1</color>
+    <color name="chip_unknown">#78848F</color>
 </resources>

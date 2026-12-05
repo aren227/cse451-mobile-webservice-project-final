@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:id="@+id/action_refresh" android:title="새로고침" />
+    <item android:id="@+id/action_sightings" android:title="목격 기록 (이미지 목록)" />
+    <item android:id="@+id/action_alerts" android:title="알림 목록" />
+    <item android:id="@+id/action_logout" android:title="로그아웃 / 서버 변경" />
+</menu>

@@ -10,71 +10,64 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.ServiceInfo;
 import android.graphics.Bitmap;
-import android.graphics.BitmapFactory;
 import android.os.Build;
 import android.os.IBinder;
 import android.util.Log;
 
 import androidx.core.app.NotificationCompat;
+import androidx.core.app.TaskStackBuilder;
+import androidx.core.content.ContextCompat;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
-import java.net.HttpURLConnection;
-import java.net.URL;
-import java.nio.charset.StandardCharsets;
-import java.util.HashSet;
-import java.util.Set;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 
 /**
- * 편의 기능 10-2: 감시 모드. 앱이 꺼져 있어도 10초마다 서버를 폴링해서
- * YOLO 엣지가 새로 올린 게시물(침입 감지)이 있으면 사진이 들어간 알림을 띄운다.
+ * 5. 새 목격 알림 (중간 프로젝트 감시 모드 재사용). 진행 중인 수색이 있는 동안 10초마다
+ * GET /api/alerts/?since_id= 를 폴링해 목격 사진이 들어간 알림(BigPictureStyle)을 띄운다.
+ * 알림을 누르면 해당 수색의 후보 목록으로 이동. 진행 중인 수색이 없으면 스스로 종료.
  */
 public class MonitorService extends Service {
-    static final String PREFS = "monitor";
     private static final String TAG = "MonitorService";
-    private static final String CHANNEL_MONITOR = "monitor";   // 감시 중 상태 표시 (조용히)
-    private static final String CHANNEL_ALERT = "intrusion";   // 침입 알림 (소리·헤드업)
+    private static final String CHANNEL_MONITOR = "monitor";      // 알림 대기 중 상태 표시 (조용히)
+    private static final String CHANNEL_ALERT = "sighting_alert"; // 새 목격 알림 (소리·헤드업)
     private static final int ID_MONITOR = 1;
     private static final long INTERVAL_SEC = 10;
+    private static final int FIRST_MAX = 3;  // 로그인 직후 첫 폴링에서 띄울 최대 알림 수
 
     private ScheduledExecutorService scheduler;
     private SharedPreferences prefs;
 
-    static void setRunning(Context context, boolean running) {
-        context.getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean("running", running).apply();
+    static void start(Context c) {
+        try {
+            ContextCompat.startForegroundService(c, new Intent(c, MonitorService.class));
+        } catch (RuntimeException e) {  // 백그라운드에서는 포그라운드 서비스를 시작할 수 없음 (Android 12+)
+            Log.w(TAG, "start failed", e);
+        }
     }
 
-    static boolean isRunning(Context context) {
-        return context.getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean("running", false);
+    static void stop(Context c) {
+        c.stopService(new Intent(c, MonitorService.class));
     }
 
     @Override
     public void onCreate() {
         super.onCreate();
-        prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
-        NotificationManager nm = getSystemService(NotificationManager.class);
+        prefs = ApiClient.prefs(this);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            nm.createNotificationChannel(new NotificationChannel(CHANNEL_MONITOR, "감시 모드", NotificationManager.IMPORTANCE_LOW));
-            nm.createNotificationChannel(new NotificationChannel(CHANNEL_ALERT, "침입 알림", NotificationManager.IMPORTANCE_HIGH));
+            NotificationManager nm = getSystemService(NotificationManager.class);
+            nm.createNotificationChannel(new NotificationChannel(CHANNEL_MONITOR, "수색 알림 대기", NotificationManager.IMPORTANCE_LOW));
+            nm.createNotificationChannel(new NotificationChannel(CHANNEL_ALERT, "새 목격 알림", NotificationManager.IMPORTANCE_HIGH));
         }
     }
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
-        Notification ongoing = new NotificationCompat.Builder(this, CHANNEL_MONITOR)
-                .setSmallIcon(android.R.drawable.ic_menu_view)
-                .setContentTitle("감시 모드 동작 중")
-                .setContentText(INTERVAL_SEC + "초마다 서버의 새 침입 기록을 확인합니다")
-                .setContentIntent(openAppIntent(false))
-                .setOngoing(true)
-                .build();
+        Notification ongoing = ongoing("진행 중인 수색의 새 목격을 " + INTERVAL_SEC + "초마다 확인합니다");
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(ID_MONITOR, ongoing, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
         } else {
@@ -84,7 +77,6 @@ public class MonitorService extends Service {
             scheduler = Executors.newSingleThreadScheduledExecutor();
             scheduler.scheduleWithFixedDelay(this::poll, 0, INTERVAL_SEC, TimeUnit.SECONDS);
         }
-        setRunning(this, true);
         return START_STICKY;
     }
 
@@ -93,7 +85,6 @@ public class MonitorService extends Service {
         if (scheduler != null) {
             scheduler.shutdownNow();
         }
-        setRunning(this, false);
         super.onDestroy();
     }
 
@@ -108,72 +99,91 @@ public class MonitorService extends Service {
         return null;
     }
 
-    // 서버의 게시물 목록을 받아 처음 보는 게시물(이미지 주소 기준)만 알림
+    private Notification ongoing(String text) {
+        Intent open = new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        return new NotificationCompat.Builder(this, CHANNEL_MONITOR)
+                .setSmallIcon(android.R.drawable.ic_menu_search)
+                .setContentTitle("실종자 수색 — 새 목격 알림 대기 중")
+                .setContentText(text)
+                .setContentIntent(PendingIntent.getActivity(this, 0, open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE))
+                .setOngoing(true)
+                .build();
+    }
+
     private void poll() {
+        if (!ApiClient.loggedIn(this)) {
+            stopSelf();
+            return;
+        }
         try {
-            JSONArray posts = new JSONArray(new String(get(MainActivity.site_url + "/api_root/Post/"), StandardCharsets.UTF_8));
-            boolean firstRun = !prefs.contains("seen");  // 처음 켰을 때는 기존 게시물을 기준으로만 저장
-            Set<String> seen = new HashSet<>(prefs.getStringSet("seen", new HashSet<>()));
-            for (int i = 0; i < posts.length(); i++) {
-                JSONObject post = posts.getJSONObject(i);
-                String image = post.getString("image");
-                if (seen.add(image) && !firstRun) {
-                    notifyIntrusion(post.getString("title"), post.getString("text"), image);
-                }
+            int active = ApiClient.getObject(this, "/api/cases/?status=active&page_size=1").optInt("count");
+            if (active == 0) {  // 진행 중인 수색이 없으면 폴링할 필요 없음
+                stopSelf();
+                return;
             }
-            prefs.edit().putStringSet("seen", seen).apply();
+            getSystemService(NotificationManager.class).notify(ID_MONITOR,
+                    ongoing("진행 중인 수색 " + active + "건 · " + INTERVAL_SEC + "초마다 새 목격 확인"));
+            // 커서(마지막 알림 id)가 없으면 since_id=0 → 최근 FIRST_MAX건 중 안 본 것만 표시, 그 뒤로는 마지막 id 이후만
+            boolean first = !prefs.contains("last_alert_id");
+            long since = prefs.getLong("last_alert_id", 0);
+            JSONArray alerts = ApiClient.getArray(this, "/api/alerts/?since_id=" + since);
+            for (int i = 0; i < alerts.length(); i++) {
+                JSONObject a = alerts.getJSONObject(i);
+                if (!a.optBoolean("seen") && (!first || i >= alerts.length() - FIRST_MAX)) {
+                    notifyAlert(a);
+                }
+                since = Math.max(since, a.optLong("id"));
+            }
+            prefs.edit().putLong("last_alert_id", since).apply();
+        } catch (ApiClient.ApiException e) {
+            Log.w(TAG, "poll failed: " + e.code, e);
+            if (e.code == 401 || e.code == 403) {
+                stopSelf();
+            }
         } catch (Exception e) {
             Log.w(TAG, "poll failed", e);
         }
     }
 
-    private void notifyIntrusion(String title, String text, String imageUrl) {
-        Bitmap picture = null;
-        try {
-            byte[] bytes = get(imageUrl);
-            picture = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
-        } catch (IOException e) {
+    private void notifyAlert(JSONObject a) {
+        int alertId = a.optInt("id");
+        int caseId = a.optInt("case_id");
+        JSONObject s = a.optJSONObject("sighting");
+        JSONObject cam = s == null ? null : s.optJSONObject("camera");
+        Bitmap crop = null, frame = null;
+        try {  // 크롭은 큰 아이콘, 전체 프레임은 펼친 사진
+            if (ApiClient.has(s, "image_url")) {
+                crop = ApiClient.loadBitmap(this, s.getString("image_url"), 256);
+            }
+            if (ApiClient.has(s, "frame_image_url")) {
+                frame = ApiClient.loadBitmap(this, s.getString("frame_image_url"), 640);
+            }
+        } catch (IOException | org.json.JSONException e) {
             Log.w(TAG, "image download failed", e);
         }
-        NotificationCompat.Builder builder = new NotificationCompat.Builder(this, CHANNEL_ALERT)
+        String text = (cam == null ? "-" : cam.optString("name")) + " · " + Ui.time(ApiClient.str(s, "t_best"))
+                + " · 점수 " + Ui.pct(a.optDouble("score"));
+        // 누르면: 그 수색의 후보 목록 / 뒤로 가기는 수색 목록
+        Intent open = new Intent(this, CandidatesActivity.class)
+                .putExtra(CandidatesActivity.EXTRA_CASE_ID, caseId)
+                .putExtra(CandidatesActivity.EXTRA_ALERT_ID, alertId);
+        PendingIntent pi = TaskStackBuilder.create(this)
+                .addNextIntentWithParentStack(open)
+                .getPendingIntent(alertId, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        NotificationCompat.Builder b = new NotificationCompat.Builder(this, CHANNEL_ALERT)
                 .setSmallIcon(android.R.drawable.ic_dialog_alert)
-                .setContentTitle("침입 감지: " + title)
+                .setContentTitle("새 목격: " + a.optString("case_title"))
                 .setContentText(text)
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setCategory(NotificationCompat.CATEGORY_ALARM)
-                .setContentIntent(openAppIntent(true))
+                .setContentIntent(pi)
                 .setAutoCancel(true);
-        if (picture != null) {
-            builder.setLargeIcon(picture)
-                    .setStyle(new NotificationCompat.BigPictureStyle().bigPicture(picture).bigLargeIcon((Bitmap) null));
+        if (crop != null) {
+            b.setLargeIcon(crop);
         }
-        getSystemService(NotificationManager.class).notify(imageUrl.hashCode(), builder.build());
-    }
-
-    // 알림을 누르면 앱을 열고 바로 동기화
-    private PendingIntent openAppIntent(boolean sync) {
-        Intent intent = new Intent(this, MainActivity.class)
-                .putExtra(MainActivity.EXTRA_SYNC, sync)
-                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-        return PendingIntent.getActivity(this, sync ? 1 : 0, intent,
-                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-    }
-
-    private static byte[] get(String url) throws IOException {
-        HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
-        conn.setRequestProperty("Authorization", "Token " + MainActivity.token);
-        conn.setConnectTimeout(5000);
-        conn.setReadTimeout(10000);
-        try (InputStream in = conn.getInputStream()) {
-            ByteArrayOutputStream out = new ByteArrayOutputStream();
-            byte[] buf = new byte[8192];
-            int n;
-            while ((n = in.read(buf)) != -1) {
-                out.write(buf, 0, n);
-            }
-            return out.toByteArray();
-        } finally {
-            conn.disconnect();
+        if (frame != null) {
+            b.setStyle(new NotificationCompat.BigPictureStyle().bigPicture(frame).setSummaryText(text));
         }
+        getSystemService(NotificationManager.class).notify(1000 + alertId, b.build());
     }
 }
