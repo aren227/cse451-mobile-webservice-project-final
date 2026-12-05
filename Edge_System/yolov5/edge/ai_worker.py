@@ -1,4 +1,4 @@
-"""AI 워커: 크롭 큐 → VLM 속성 + CLIP 임베딩 → 서버 업로드 (POST /api/sightings/).
+"""AI 워커: 크롭 큐 → VLM 속성 + CLIP 이미지 임베딩 → 서버 업로드 (POST /api/sightings/).
 
 검출 스레드와 분리 (VLM이 느려도 검출·추적은 안 막힘). 큐에서는 품질 높은 크롭부터 꺼냄.
 VLM 추론은 Ollama 프로세스에서, CLIP은 MPS에서 돌아서 이 스레드는 대부분 대기 상태 (GIL 영향 적음).
@@ -7,7 +7,6 @@ import json
 import logging
 import threading
 import time
-import uuid
 
 from .attributes import merge_yolo_items
 from .bestshot import to_jpg
@@ -84,16 +83,14 @@ class AIWorker(threading.Thread):
         desc, sentence = describe_ko(merged), build_sentence(merged)
 
         t0 = time.perf_counter()
-        emb_img = self.embedder.image(job.crop)
-        emb_txt = self.embedder.text(sentence)
+        emb_img = self.embedder.image(job.crop)  # 외형 (문장 텍스트 임베딩은 안 보냄: 속성 점수와 같은 정보)
         clip_ms = (time.perf_counter() - t0) * 1000
         log.info("속성 %s VLM %.2fs CLIP %.0fms → %s | %s", job.track_id, vlm_sec, clip_ms, sentence, desc)
 
         fields = {  # multipart 텍스트 필드 (contracts §5.4). JSON 필드는 JSON 문자열로
-            "client_uid": str(uuid.uuid4()),  # 서버의 중복 방지용 (필수)
             "camera_id": job.cam,
             "edge_id": self.edge_id,
-            "track_id": job.track_id,  # {edge_id}:{camera_id}:{run_id}-{n} (events.py에서 만듦)
+            "track_id": job.track_id,  # {edge_id}:{camera_id}:{run_id}-{n} (events.py에서 만듦). 서버 중복 판단 기준
             "t_start": iso_ms(job.t_start),
             "t_end": iso_ms(job.t_end),
             "t_best": iso_ms(job.t_best),
@@ -106,7 +103,6 @@ class AIWorker(threading.Thread):
             "yolo_items": json.dumps(job.yolo_items),
             "quality": f"{job.quality:.4f}",
             "emb_image": encode_b64(emb_img),
-            "emb_text": encode_b64(emb_txt),
             "emb_model": self.embedder.emb_model,
             "emb_dim": str(emb_img.shape[0]),
         }

@@ -25,8 +25,8 @@ import numpy as np
 
 from edge.vocab import FIELDS, UNKNOWN, build_sentence, field_values
 
-REQUIRED = ["client_uid", "camera_id", "edge_id", "track_id", "t_start", "t_end", "t_best", "frame_w", "frame_h",
-            "bbox", "attributes", "sentence_en", "emb_image", "emb_text", "emb_model", "emb_dim"]
+REQUIRED = ["camera_id", "edge_id", "track_id", "t_start", "t_end", "t_best", "frame_w", "frame_h",
+            "bbox", "attributes", "sentence_en", "emb_image", "emb_model", "emb_dim"]
 ITEMS = {"backpack", "handbag", "umbrella", "suitcase"}
 ISO_RE = re.compile(r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?\+09:00$")
 
@@ -74,11 +74,6 @@ def validate_sighting(f, files, cameras):
             e[k] = "필수 파일"
     if e:
         return e, None
-    try:
-        if uuid.UUID(f["client_uid"]).version != 4:
-            e["client_uid"] = "uuid4 아님"
-    except ValueError:
-        e["client_uid"] = "uuid 형식 아님"
     if cameras and f["camera_id"] not in cameras:
         e["camera_id"] = "등록 안 된 카메라"
     if not re.fullmatch(rf"{re.escape(f['edge_id'])}:{re.escape(f['camera_id'])}:[0-9A-Za-z]+-\d+", f["track_id"]):
@@ -111,16 +106,14 @@ def validate_sighting(f, files, cameras):
         e["quality"] = "0~1 아님"
     if "frame_idx" in f:
         int(f["frame_idx"])
-    dim = int(f["emb_dim"])
-    vi = check_emb(f["emb_image"], dim, e, "emb_image")
-    vt = check_emb(f["emb_text"], dim, e, "emb_text")
+    vi = check_emb(f["emb_image"], int(f["emb_dim"]), e, "emb_image")
     crop = cv2.imdecode(np.frombuffer(files["image"], np.uint8), cv2.IMREAD_COLOR)
     frame = cv2.imdecode(np.frombuffer(files["frame_image"], np.uint8), cv2.IMREAD_COLOR)
     if crop is None or crop.shape[0] != 256:
         e["image"] = f"jpg 세로 256px 아님 ({None if crop is None else crop.shape})"
     if frame is None or frame.shape[1] != 640:
         e["frame_image"] = f"jpg 가로 640px 아님 ({None if frame is None else frame.shape})"
-    return e, (vi, vt)
+    return e, vi
 
 
 class Stub:
@@ -129,7 +122,7 @@ class Stub:
         self.lock = threading.Lock()
         self.job_visible_at = time.monotonic() + job_after  # 이 시각 이후에 search-job 공개
         self.job_after_sightings = job_after_sightings  # 목격 기록이 이만큼 쌓인 뒤에 공개
-        self.sightings = {}  # client_uid → record
+        self.sightings = {}  # (edge_id, track_id) → record (서버처럼 한 트랙 = 기록 1개)
         self.jobs = {i + 1: {"id": i + 1, "query_text_en": q, "created_at": "2026-12-05T14:05:00.000+09:00",
                              "status": "pending"} for i, q in enumerate(jobs)}
         self.cameras = set(cameras)
@@ -202,19 +195,20 @@ def make_handler(stub):
                     say("sightings → 503 (일부러 실패)")
                     return self._send(503, {"detail": "stub: temporarily unavailable"})
             f, files = parse_multipart(self.headers["Content-Type"], body)
-            errors, embs = validate_sighting(f, files, stub.cameras)
+            errors, emb = validate_sighting(f, files, stub.cameras)
             if errors:
                 stub.stats["rejected"] += 1
                 say(f"sightings 400 {errors}")
                 return self._send(400, errors)
+            key = (f["edge_id"], f["track_id"])
             with stub.lock:
-                if f["client_uid"] in stub.sightings:
+                if key in stub.sightings:  # 같은 트랙 재전송 → 서버는 기존 기록을 갱신하고 200 (스텁은 그대로 둠)
                     stub.stats["dup"] += 1
-                    say(f"sightings 200 (중복 client_uid) {f['track_id']}")
-                    return self._send(200, stub.sightings[f["client_uid"]]["resp"])
+                    say(f"sightings 200 (같은 트랙) {f['track_id']}")
+                    return self._send(200, stub.sightings[key]["resp"])
                 sid = len(stub.sightings) + 1
                 resp = {"id": sid, "track_id": f["track_id"], "t_best": f["t_best"]}
-                stub.sightings[f["client_uid"]] = {"resp": resp, "f": f, "emb_image": embs[0], "emb_text": embs[1]}
+                stub.sightings[key] = {"resp": resp, "f": f, "emb_image": emb}
                 stub.stats["created"] += 1
             if stub.save_dir:
                 stub.save_dir.mkdir(parents=True, exist_ok=True)
@@ -245,15 +239,15 @@ def make_handler(stub):
             with stub.lock:
                 job["status"] = "ready"
                 stub.stats["embeddings"] += 1
-                # 같은 emb_model의 목격 기록과 코사인 유사도 (서버 랭킹 흉내, 로그용)
-                scores = sorted(((float(q @ s["emb_text"]), float(q @ s["emb_image"]), s["f"]["track_id"],
-                                  s["f"]["sentence_en"]) for s in stub.sightings.values()
-                                 if s["f"]["emb_model"] == d["emb_model"]), reverse=True)
+                # 같은 emb_model의 목격 기록 이미지와 코사인 유사도 (서버 랭킹 흉내, 로그용)
+                scores = sorted(((float(q @ s["emb_image"]), s["f"]["track_id"], s["f"]["sentence_en"])
+                                 for s in stub.sightings.values() if s["f"]["emb_model"] == d["emb_model"]),
+                                reverse=True)
             say(f"search-job {jid} 임베딩 수신 ({d['emb_model']}, dim={d['emb_dim']}) "
                 f"\"{job['query_text_en']}\"")
-            for st, si, tid, sent in scores[:5]:
-                say(f"  text={st:.3f} image={si:.3f} {tid} | {sent}")
-            return self._send(200, {"emb_status": "ready", "ranking_mode": "full", "num_candidates": min(5, len(scores))})
+            for si, tid, sent in scores[:5]:
+                say(f"  image={si:.3f} {tid} | {sent}")
+            return self._send(200, {"emb_status": "ready", "num_candidates": min(5, len(scores))})
 
     return H
 

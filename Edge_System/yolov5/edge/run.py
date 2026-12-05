@@ -2,7 +2,7 @@
 
     cd Edge_System/yolov5 && python -m edge.run --config edge/config.yaml
 
-구조 (PLAN §6.3):
+구조:
   FrameSource ×N (스레드) → 검출 루프(메인 스레드, 카메라 배치 YOLOv5) → 카메라별 추적·이벤트·베스트샷
   → 크롭 큐(품질 높은 것부터) → AI 워커(VLM + CLIP → POST /api/sightings/)
   SearchJobWorker (독립, CLIP 텍스트 인코더 공유) / Metrics (10초마다)

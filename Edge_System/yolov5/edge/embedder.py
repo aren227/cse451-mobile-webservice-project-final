@@ -1,4 +1,4 @@
-"""CLIP 이미지/텍스트 임베딩 (open_clip, MPS) + base64 인코딩 (contracts §3)."""
+"""CLIP 임베딩 (open_clip, MPS) + base64 인코딩 (contracts §3). 이미지 = 크롭 외형, 텍스트 = search-job 검색어."""
 import base64
 import threading
 

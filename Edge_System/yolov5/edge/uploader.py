@@ -64,7 +64,7 @@ def post_sighting(client, fields, files, stop, delays=(1, 2, 4)):
         except requests.RequestException as e:
             log.warning("업로드 실패(연결 %s) %s", e.__class__.__name__, tid)
             continue
-        if r.status_code in (200, 201):  # 200 = 같은 track_id 갱신 또는 같은 client_uid 재전송
+        if r.status_code in (200, 201):  # 200 = 같은 track_id 재전송 → 서버가 기존 기록 갱신
             note = " (기존 기록 갱신)" if r.status_code == 200 else ""
             log.info("업로드 완료 track_id=%s sighting_id=%s q=%s%s", tid, r.json().get("id"), fields["quality"], note)
             return True

@@ -201,8 +201,8 @@ class FakeEmbedder:
         return l2norm(np.arange(1, 513))
 
 
-def crop_job(frame_idx=2886):
-    return CropJob(cam="cam03", track_id="edge-1:cam03:a3f2-57", t_start=file_time(T0, 2850, 15),
+def crop_job(frame_idx=2886, track_id="edge-1:cam03:a3f2-57"):
+    return CropJob(cam="cam03", track_id=track_id, t_start=file_time(T0, 2850, 15),
                    t_end=file_time(T0, 2976, 15), t_best=file_time(T0, 2886, 15), frame_idx=frame_idx, frame_w=1280,
                    frame_h=720, bbox=[412, 120, 498, 356], quality=0.81234, yolo_items=["umbrella"],
                    crop=textured(256, 100), frame_img=textured(360, 640))
@@ -221,7 +221,7 @@ def test_ai_worker_posts_contract_fields():
         m = CountMetrics()
         ai = AIWorker(None, NullVLM(), FakeEmbedder(), ApiClient(host, password=PW), m, "edge-1", threading.Event())
         ai.handle(crop_job())
-        ai.handle(crop_job(frame_idx=None))
+        ai.handle(crop_job(frame_idx=None, track_id="edge-1:cam03:a3f2-58"))  # 다른 트랙 (같은 트랙이면 200 갱신)
         assert srv.stub.stats["created"] == 2 and srv.stub.stats["rejected"] == 0 and m.c["sightings_sent"] == 2
         f, rtsp = (s["f"] for s in srv.stub.sightings.values())
         assert f["track_id"] == "edge-1:cam03:a3f2-57"
@@ -233,6 +233,7 @@ def test_ai_worker_posts_contract_fields():
         assert f["frame_idx"] == "2886" and f["emb_dim"] == "512" and f["quality"] == "0.8123"
         assert f["description_ko"] == describe_ko(attrs) and f["sentence_en"] == build_sentence(attrs)
         assert "frame_idx" not in rtsp  # RTSP 모드는 frame_idx 없음
+        assert "client_uid" not in f and "emb_text" not in f  # 중복 판단은 track_id, 문장 임베딩은 안 보냄
     finally:
         srv.shutdown()
 
@@ -262,7 +263,7 @@ def test_post_sighting_retry_reject_and_dedup():
         fields, files = fields_and_files()
         assert post_sighting(client, fields, files, stop, fast)  # 503 두 번 → 세 번째 성공
         assert srv.stub.stats == {**srv.stub.stats, "failed": 2, "created": 1, "rejected": 0}
-        assert post_sighting(client, fields, files, stop, fast) and srv.stub.stats["dup"] == 1  # 같은 client_uid → 200
+        assert post_sighting(client, fields, files, stop, fast) and srv.stub.stats["dup"] == 1  # 같은 트랙 → 200
         posts = srv.stub.stats["posts"]
         bad = dict(fields, sentence_en="wrong")
         assert not post_sighting(client, bad, files, stop, fast)  # 400 거부 → 재시도 없이 포기

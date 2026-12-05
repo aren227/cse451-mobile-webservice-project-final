@@ -1,8 +1,8 @@
 # 에지 시스템 (`Edge_System/yolov5/edge/`)
 
 CCTV 영상(파일 또는 RTSP) → YOLOv5 사람·소지품 검출 → 카메라별 추적 → 트랙 시작/종료(Change Detection)
-→ 트랙마다 베스트샷 1장 → VLM 속성(Ollama) + CLIP 임베딩 → 서버 업로드 (`POST /api/sightings/`).
-검색어 임베딩 작업(`/api/search-jobs/`)도 여기서 처리한다. 형식은 `docs/contracts.md` 기준.
+→ 트랙마다 베스트샷 1장 → VLM 속성(Ollama) + CLIP 이미지 임베딩 → 서버 업로드 (`POST /api/sightings/`).
+검색어 임베딩 작업(`/api/search-jobs/`)도 여기서 처리한다. 형식은 `common/contracts.md` 기준.
 
 ```
 FrameSource ×N (스레드) → 검출 루프(카메라 배치 YOLOv5, MPS) → 카메라별 Tracker → 이벤트·베스트샷
@@ -19,7 +19,7 @@ SearchJobWorker (2초 폴링, CLIP 텍스트 인코더 공유) / Metrics (10초�
 | `events.py` | 트랙 시작/종료 이벤트, 업로드 조건(≥1초, 최대 높이 ≥80px), 20초 넘는 트랙 중간 전송 |
 | `bestshot.py` | 품질 점수(크기×conf×완전성×(1−겹침)), 크롭(10% 여유, 세로 256)·프레임(가로 640, bbox) |
 | `attributes.py` | `OllamaVLM`(JSON 스키마 enum 강제, temperature 0) / `NullVLM`(VLM 없이) — 같은 메서드 `extract`·`check` |
-| `embedder.py` | open_clip ViT-B-32 이미지/텍스트 임베딩, base64 float32 LE |
+| `embedder.py` | open_clip ViT-B-32 임베딩(이미지 = 크롭 외형, 텍스트 = search-job 검색어), base64 float32 LE |
 | `ai_worker.py` | 크롭 큐(`CropQueue`, 품질 높은 것부터) + AI 워커 스레드(VLM·CLIP·multipart 필드·업로드) |
 | `uploader.py` | 토큰 인증 클라이언트(`ApiClient`) + `post_sighting`(`POST /api/sightings/`, 1·2·4초 재시도) |
 | `search_jobs.py` | 검색어 → CLIP 텍스트 임베딩 → `POST /api/search-jobs/{id}/embedding/` |
@@ -52,6 +52,9 @@ EDGE_PASSWORD=<device 계정 비밀번호> .venv/bin/python -m edge.run --config
   모델 없음은 바로 종료하며 이유를 출력한다 (`server.enabled: false`면 서버 확인 없이 로그만).
 - `track_id = {edge_id}:{camera_id}:{run_id}-{n}` (예: `edge-1:cam03:a3f2-57`). `run_id`는 실행마다 새로 정하는 4자리 hex로
   시작 로그에 찍힌다 → 에지를 재시작해도 이전 실행의 트랙과 겹치지 않음 (contracts §5.4).
+  서버는 `(edge_id, track_id)`로 중복을 판단한다 → 재전송·20초 중간 전송은 같은 기록 갱신(200). 따로 보내는 중복 방지 키는 없음.
+- 목격 기록마다 임베딩은 크롭 이미지 임베딩(`emb_image`) 하나. 속성 문장(`sentence_en`)은 표시용으로만 보내고 텍스트 임베딩은 만들지 않는다
+  (검색어 문장과 같은 어휘의 템플릿이라 텍스트끼리 비교하면 서버 속성 점수와 같은 정보).
 - 로그 줄은 모두 `날짜 시각 레벨 모듈: 내용` 형식. 업로드 로그에 `track_id`와 서버 `sighting_id`가 함께 나온다.
 
 | 옵션 | 설명 |
@@ -72,7 +75,7 @@ EDGE_PASSWORD=<device 계정 비밀번호> .venv/bin/python -m edge.run --config
 
 ### RTSP 모드 (시연)
 ```bash
-tools/stream_feeds.sh S1          # MediaMTX + ffmpeg 반복 재생 (에이전트 D 담당)
+tools/stream_feeds.sh S1          # MediaMTX + ffmpeg 반복 재생
 ```
 ```yaml
 mode: rtsp
@@ -110,7 +113,7 @@ export EDGE_PASSWORD=stub-pass                                    # 스텁도 �
 # config: manifest=/tmp/edge_test/manifest.json, server.host=http://127.0.0.1:8765
 .venv/bin/python -m edge.run --config <위 설정> --linger 5
 ```
-스텁은 contracts §5.4 필드를 모두 검사한다 (uuid4, track_id 형식, ISO+09:00, t_start≤t_best≤t_end, bbox 범위,
+스텁은 contracts §5.4 필드를 모두 검사하고 같은 `(edge_id, track_id)`는 200으로 돌려준다 (track_id 형식, ISO+09:00, t_start≤t_best≤t_end, bbox 범위,
 9개 속성·어휘, `sentence_en == build_sentence(attributes)`, 임베딩 차원·L2 정규화, 크롭 세로 256 / 프레임 가로 640).
 `--fail-first N`으로 처음 N번을 503으로 돌려 재시도를 확인할 수 있다 (N이 4 이상이면 그 기록은 포기).
 

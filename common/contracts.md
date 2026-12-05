@@ -1,18 +1,17 @@
 # 컴포넌트 간 계약 (Contracts)
 
-> 에이전트·사람 모두 이 문서를 기준으로 구현한다. **이 문서와 `common/`은 소유자(메인 세션)만 수정한다.**
-> 바꿔야 할 게 생기면 직접 고치지 말고 보고할 것. 전체 계획은 `PLAN.md`.
+> 에지·서버·앱·Unity·평가 도구가 주고받는 데이터 형식. 형식을 바꿀 때는 이 문서와 `common/`부터 고치고 각 컴포넌트를 맞춘다.
 
-## 0. 소유 범위
+## 0. 구성 요소
 
-| 영역 | 경로 | 담당 |
-|---|---|---|
-| 계약·공통 | `common/contracts.md`, `common/**`, `PLAN.md`, `asset-gen/**` | 메인 세션 |
-| 서버 | `Service_System/**` | 에이전트 A |
-| 에지 | `Edge_System/yolov5/edge/**`, `Edge_System/yolov5/requirements-edge.txt`, `Edge_System/yolov5/.venv` | 에이전트 B |
-| Unity | `unity-virtual-world/Assets/**`, `unity-virtual-world/Packages/manifest.json` | 에이전트 C |
-| 도구·평가 | `tools/**`, `eval/**` | 에이전트 D |
-| Android | `Client_System/**` | 에이전트 E (2단계) |
+| 영역 | 경로 |
+|---|---|
+| 공통 (어휘·문장·이 문서) | `common/` |
+| 서버 | `Service_System/` |
+| 에지 | `Edge_System/yolov5/edge/`, `Edge_System/yolov5/requirements-edge.txt` |
+| Unity | `unity-virtual-world/` |
+| 도구·평가 | `tools/`, `eval/` |
+| Android | `Client_System/` |
 
 자기 영역 밖의 파일은 읽기만 한다.
 

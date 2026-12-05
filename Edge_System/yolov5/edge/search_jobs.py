@@ -1,4 +1,4 @@
-"""검색어 임베딩 작업 워커 (PLAN §1.1): 서버에 모델이 없으므로 에지가 query_text_en을 CLIP 텍스트 임베딩."""
+"""검색어 임베딩 작업 워커: 서버에 모델이 없으므로 에지가 query_text_en을 CLIP 텍스트 임베딩."""
 import logging
 import threading
 import time
