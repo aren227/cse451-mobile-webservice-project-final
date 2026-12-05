@@ -1,0 +1,8 @@
+# Git LFS: Unity 텍스처·HDRI·캐릭터 모델, 보고서·시연 영상 (큰 바이너리)
+unity-virtual-world/**/*.png filter=lfs diff=lfs merge=lfs -text
+unity-virtual-world/**/*.jpg filter=lfs diff=lfs merge=lfs -text
+unity-virtual-world/**/*.glb filter=lfs diff=lfs merge=lfs -text
+unity-virtual-world/**/*.hdr filter=lfs diff=lfs merge=lfs -text
+unity-virtual-world/**/*.exr filter=lfs diff=lfs merge=lfs -text
+*.pptx filter=lfs diff=lfs merge=lfs -text
+*.mp4 filter=lfs diff=lfs merge=lfs -text
