@@ -1,0 +1,13 @@
+{
+  "id": "S3",
+  "seed": 2024,
+  "start_time": "2026-12-05T15:00:00+09:00",
+  "duration_sec": 600,
+  "fps": 15,
+  "persons": "all",
+  "target": "P01",
+  "target_route": ["park_center", "park_gate", "wp_C3", "bus_stop_1", "store_1", "wp_B4", "apt_gate", "wp_A4"],
+  "target_start_sec": 45,
+  "target_pause_sec": [5, 20],
+  "lighting": "day"
+}

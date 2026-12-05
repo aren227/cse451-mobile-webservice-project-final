@@ -1,0 +1,14 @@
+{
+  "id": "SMOKE",
+  "seed": 1,
+  "start_time": "2026-12-05T14:00:00+09:00",
+  "duration_sec": 120,
+  "fps": 15,
+  "persons": ["P01", "P02", "P03", "P04", "P05", "P06", "P07", "P08"],
+  "target": "P01",
+  "target_route": ["park_center", "park_gate", "wp_C3", "bus_stop_1"],
+  "target_speed": 0.9,
+  "target_start_sec": 0,
+  "target_pause_sec": [1, 2],
+  "lighting": "day"
+}
