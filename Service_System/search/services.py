@@ -63,14 +63,14 @@ def main_model(rows):
 
 
 def person_arrays(rows, model, dim):
-    """scoring.same_person 입력: 이미지 임베딩 행렬(모델·차원이 다르면 0벡터 = 비교 불가), 카메라 좌표, t_best 초"""
+    """scoring.same_person 입력: 이미지 임베딩 행렬(모델·차원이 다르면 0벡터 = 비교 불가), 카메라 좌표, t_best 초, 속성"""
     emb = np.zeros((len(rows), dim), dtype=np.float32)
     for i, s in enumerate(rows):
         if s.emb_model == model and s.emb_dim == dim:
             emb[i] = from_bytes(s.emb_image)
     xy = [(s.camera.x, s.camera.y) for s in rows]
     t = [s.t_best.timestamp() for s in rows]
-    return emb, xy, t
+    return emb, xy, t, [s.attributes for s in rows]
 
 
 # ---------------------------------------------------------------- 랭킹

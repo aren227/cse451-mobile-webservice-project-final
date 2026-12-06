@@ -106,6 +106,7 @@ cp ../common/attributes.json ../common/sentence.py search/vocab/
 | `MIN_SCORE` | 0.4 (잠정) | 후보 최소 점수: 묶음 최고 S가 이보다 낮으면 후보 아님. 다 빠지면 빈 목록 = "유사 후보 없음" |
 | `ALERT_SCORE` | 0.65 (잠정) | 새 목격 알림: 그 기록의 S (랭킹과 같은 점수, 진행 중이고 임베딩이 있는 수색만) |
 | `SAME_PERSON_COS` | 0.85 (잠정) | 같은 사람 규칙: 묶음 평균 이미지 임베딩과의 코사인 (동선 묶기) |
+| `SAME_PERSON_ATTR` | 0.9 | 같은 사람 규칙: 묶음의 모든 기록과 VLM 속성 일치도 (사진만으로는 같은 옷의 다른 사람이 섞임) |
 | `TIME_MARGIN_MIN` | 30 | 실종 시각 30분 전부터 |
 | `DEFAULT_RADIUS_M` | 300 | 수색 반경 기본값 (m) |
 | `V_MAX`, `V_SLACK`, `D_SLACK_M` | 1.5 / 1.3 / 15 | 후보 범위: 거리 ≤ 반경 + V_MAX·경과시간. 이동 가능: 거리 ≤ V_MAX·V_SLACK·\|Δt\| + D_SLACK_M |

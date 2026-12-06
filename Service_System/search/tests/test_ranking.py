@@ -41,14 +41,14 @@ class AttrScoreTest(SimpleTestCase):
 
 
 class SamePersonTest(SimpleTestCase):
-    """같은 사람 규칙 (동선 묶기): 묶음 평균 외형과 코사인 >= 0.85 그리고 모든 기록과 이동 가능"""
+    """같은 사람 규칙 (동선 묶기): 묶음 평균 외형과 코사인 >= 0.85, 모든 기록과 속성 일치도 >= 0.9 · 이동 가능"""
 
     def setUp(self):
         self.v = Vec(1)
 
-    def group(self, e, xy=None, t=None):
+    def group(self, e, xy=None, t=None, attrs=None):
         n = len(e)
-        return scoring.group_greedy(np.stack(e), xy or [(0, 0)] * n, t or [0] * n)
+        return scoring.group_greedy(np.stack(e), xy or [(0, 0)] * n, t or [0] * n, attrs or [TARGET_ATTRS] * n)
 
     def test_similar_appearance_merged_different_not(self):
         a, b = self.v.rand(), self.v.rand()
@@ -62,6 +62,16 @@ class SamePersonTest(SimpleTestCase):
         groups = self.group([self.v.near(a) for _ in range(4)],
                             xy=[(0, 0), (500, 0), (20, 0), (510, 0)], t=[0, 10, 30, 40])
         self.assertEqual(groups, [[0, 2], [1, 3]])
+
+    def test_same_appearance_different_attributes_split(self):
+        # 사진은 거의 같아도(같은 옷의 다른 사람) VLM 속성이 다르면 따로: 상의 색이 다른 기록은 일치도 < 0.9
+        a = self.v.rand()
+        other = {**TARGET_ATTRS, 'top_color': 'brown', 'age_group': 'adult'}
+        self.assertLess(scoring.attr_agree(TARGET_ATTRS, other), 0.9)
+        self.assertEqual(self.group([self.v.near(a) for _ in range(3)], attrs=[TARGET_ATTRS, other, TARGET_ATTRS]),
+                         [[0, 2], [1]])
+        # 속성이 전부 unknown인 기록은 비교할 근거가 없어 묶이지 않음
+        self.assertEqual(scoring.attr_agree({f: 'unknown' for f in TARGET_ATTRS}, TARGET_ATTRS), 0.0)
 
     def test_group_mean_rule_and_order(self):
         # 한 장끼리는 코사인 0.97·0.87 ≈ 0.84 < 0.85지만, 같은 사람 2장의 평균 외형과는 약 0.86 → 묶음에 들어감

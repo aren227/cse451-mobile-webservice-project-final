@@ -97,21 +97,30 @@ def mean_cos(i, group, emb):
     return float(emb[i] @ m) / n if n > 1e-6 else 0.0
 
 
-def same_person(i, group, emb, xy, t):
-    """같은 사람 규칙: 묶음 평균 외형과 코사인 >= SAME_PERSON_COS 그리고 묶음의 모든 기록과 이동 가능
+def attr_agree(a, b):
+    """두 기록의 속성 일치도: a를 검색어처럼 보고 b와 attr_score (a가 전부 unknown이면 0)"""
+    return attr_score(a, b)[0] or 0.0
 
+
+def same_person(i, group, emb, xy, t, attrs):
+    """같은 사람 규칙: 묶음 평균 외형과 코사인 >= SAME_PERSON_COS, 그리고 묶음의 모든 기록과
+    속성 일치도 >= SAME_PERSON_ATTR · 이동 가능
+
+    사진만으로는 같은 옷을 입은 다른 사람이 섞인다 (S1 측정: 후보 하나에 최대 11명) → VLM 속성으로 한 번 더 거름.
     emb: (n, d) L2 정규화 이미지 임베딩. 비교할 수 없는 기록(모델·차원이 다름)은 0벡터라 어디에도 안 들어감
-    xy: 카메라 좌표 목록, t: t_best 초 목록
+    xy: 카메라 좌표 목록, t: t_best 초 목록, attrs: 기록별 attributes
     """
-    return (mean_cos(i, group, emb) >= conf()['SAME_PERSON_COS']
-            and all(feasible(xy[i], t[i], xy[j], t[j]) for j in group))
+    c = conf()
+    return (mean_cos(i, group, emb) >= c['SAME_PERSON_COS']
+            and all(attr_agree(attrs[i], attrs[j]) >= c['SAME_PERSON_ATTR']
+                    and feasible(xy[i], t[i], xy[j], t[j]) for j in group))
 
 
-def group_greedy(emb, xy, t):
+def group_greedy(emb, xy, t, attrs):
     """입력 순서(S 높은 순)대로: 같은 사람 규칙을 통과하는 첫 묶음에 넣고, 없으면 새 묶음 → 묶음별 인덱스 목록"""
     groups = []
     for i in range(len(emb)):
-        g = next((g for g in groups if same_person(i, g, emb, xy, t)), None)
+        g = next((g for g in groups if same_person(i, g, emb, xy, t, attrs)), None)
         if g is None:
             groups.append([i])
         else:
