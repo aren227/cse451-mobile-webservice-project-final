@@ -65,7 +65,6 @@ def parse_args(argv=None):
     ap.add_argument("--appear-tol", type=float, default=1.0, help="등장 구간 밖 허용 (초)")
     ap.add_argument("--no-time-filter", action="store_true", help="시나리오 시간 범위 필터 끄기")
     ap.add_argument("--persons", default=None, help="검색할 인물 (쉼표 구분, 기본 전체)")
-    ap.add_argument("--radius", type=float, default=1000.0)
     ap.add_argument("--search-timeout", type=float, default=20.0, help="에지가 검색어 임베딩을 보낼 때까지 기다릴 시간(초)")
     ap.add_argument("--poll", type=float, default=0.5)
     ap.add_argument("--keep-cases", action="store_true", help="평가용 수색을 닫지 않음")
@@ -122,12 +121,12 @@ def main(argv=None):
         if args.mock_search:
             from .mock_api import MockSearchServer
             api = MockSearchServer(sightings, {m["id"]: m.get("pid") for m in matches}, seed=0)
-            se = search_metrics(api, ds, pid_of, matches, pids, args.radius, args.search_timeout, 0.0,
+            se = search_metrics(api, ds, pid_of, matches, pids, args.search_timeout, 0.0,
                                 keep_cases=args.keep_cases, sleep=lambda s: None)
             se["mock"] = True
         else:
             client = client or ApiClient(args.server)
-            se = search_metrics(client, ds, pid_of, matches, pids, args.radius, args.search_timeout, args.poll,
+            se = search_metrics(client, ds, pid_of, matches, pids, args.search_timeout, args.poll,
                                 keep_cases=args.keep_cases)
         metrics["search"] = se
         s = se["summary"]["final"]

@@ -48,7 +48,7 @@ python manage.py runserver                 # 에뮬레이터에서 쓰려면 run
 TOKEN=$(curl -s -X POST localhost:8000/api-token-auth/ -d username=searcher1 -d password="$DEMO_PASSWORD" | python3 -c 'import sys,json;print(json.load(sys.stdin)["token"])')
 curl -H "Authorization: Token $TOKEN" localhost:8000/api/me/
 curl -H "Authorization: Token $TOKEN" -H 'Content-Type: application/json' \
-     -d '{"title":"중앙공원 어르신 실종","query_attrs":{"gender":"male","age_group":"senior","top_type":"padding","top_color":"gray","bottom_color":"black","carry":"cane"},"missing_time":"2026-12-05T14:00:00+09:00","last_x":0,"last_y":-50,"radius_m":300}' \
+     -d '{"title":"중앙공원 어르신 실종","query_attrs":{"gender":"male","age_group":"senior","top_type":"padding","top_color":"gray","bottom_color":"black","carry":"cane"},"missing_time":"2026-12-05T14:00:00+09:00"}' \
      localhost:8000/api/cases/          # → emb_status "pending" (에지가 검색어 임베딩을 보내면 ready + 후보)
 ```
 
@@ -65,7 +65,7 @@ python manage.py test search     # search 앱만
 ```
 
 - `search/tests/test_vocab.py`: `search/vocab/` 복사본이 `../common/`과 같은지 (common/이 없으면 skip) + 문장 테스트 벡터
-- `test_ranking.py`: 점수·묶기·타깃 1위, `test_api.py`: 권한·업로드·수색(임베딩 대기·rerank 400)·이 사람 맞음·끝난 수색 읽기만·알림,
+- `test_ranking.py`: 점수·묶기·타깃 1위·후보 범위(시간 조건), `test_api.py`: 권한·업로드·수색(임베딩 대기·rerank 400)·이 사람 맞음·끝난 수색 읽기만·알림,
   `test_commands.py`: seed_demo / purge_sightings / clear_sightings, `test_web.py`: Image blog 화면
 
 `common/attributes.json`이나 `common/sentence.py`가 바뀌면 다시 복사한다.
@@ -80,7 +80,7 @@ cp ../common/attributes.json ../common/sentence.py search/vocab/
 |---|---|
 | `search/models.py` | Camera, Place, MapInfo, Sighting, SearchCase, Candidate(+CandidateSighting), CaseAlert |
 | `search/views.py`, `api_urls.py` | `/api/` 엔드포인트 (contracts §5.3) |
-| `search/services.py` | 후보 범위, 기록별 점수(`score_one`), 랭킹, 검색어 임베딩 받기, 수색 끝내기(`end_case`·"이 사람 맞음"), 새 목격 알림, 트랙 upsert |
+| `search/services.py` | 후보 범위(시간 조건), 기록별 점수(`score_one`), 랭킹, 검색어 임베딩 받기, 수색 끝내기(`end_case`·"이 사람 맞음"), 새 목격 알림, 트랙 upsert |
 | `search/scoring.py` | 속성 점수, 외형 점수(고정 구간), S 합치기, 같은 사람 규칙(평균 외형 코사인 + 이동 가능)과 탐욕 묶기 (numpy) |
 | `search/vocab/` | `common/attributes.json`, `common/sentence.py` 복사본 |
 | `search/management/commands/` | `seed_demo`, `purge_sightings`, `clear_sightings` |
@@ -107,10 +107,12 @@ cp ../common/attributes.json ../common/sentence.py search/vocab/
 | `ALERT_SCORE` | 0.65 (잠정) | 새 목격 알림: 그 기록의 S (랭킹과 같은 점수, 진행 중이고 임베딩이 있는 수색만) |
 | `SAME_PERSON_COS` | 0.85 (잠정) | 같은 사람 규칙: 묶음 평균 이미지 임베딩과의 코사인 (동선 묶기) |
 | `SAME_PERSON_ATTR` | 0.9 | 같은 사람 규칙: 묶음의 모든 기록과 VLM 속성 일치도 (사진만으로는 같은 옷의 다른 사람이 섞임) |
-| `TIME_MARGIN_MIN` | 30 | 실종 시각 30분 전부터 |
-| `DEFAULT_RADIUS_M` | 300 | 수색 반경 기본값 (m) |
-| `V_MAX`, `V_SLACK`, `D_SLACK_M` | 1.5 / 1.3 / 15 | 후보 범위: 거리 ≤ 반경 + V_MAX·경과시간. 이동 가능: 거리 ≤ V_MAX·V_SLACK·\|Δt\| + D_SLACK_M |
+| `TIME_MARGIN_MIN` | 30 | 후보 범위: t_best ≥ 실종 시각 − 30분 (실종 시각이 없으면 모든 기록) |
+| `V_MAX`, `V_SLACK`, `D_SLACK_M` | 1.5 / 1.3 / 15 | 같은 사람 묶기의 이동 가능 조건: 거리 ≤ V_MAX·V_SLACK·\|Δt\| + D_SLACK_M |
 | `GROUP_POOL`, `TOP_N` | 200 / 5 | 묶기 대상(S 상위 기록 수), 후보 수 |
+
+후보 범위는 시간 조건만 쓴다. 마지막 위치·수색 반경은 없다 (Unity 가상 도시는 카메라끼리 약 106m 안이라 위치 조건이
+평가 S1~S3에서 아무 기록도 거르지 못했다). 옛 앱이 `last_x`·`last_y`·`radius_m`을 보내도 무시한다.
 
 외형 점수는 고정 구간이라 S가 절대값이다 (수색 안 다른 기록과 상관없음) → 후보(`MIN_SCORE`)와 알림(`ALERT_SCORE`)을 같은 S로 판단.
 `MIN_SCORE` 0.4: 속성만 다 맞고 외형이 안 닮으면 S = 0.55라 후보로는 남고, 속성 일부(0.47)만 맞고 외형도 안 닮으면(S ≈ 0.26) 뺀다.

@@ -59,7 +59,7 @@ BLOG_USERNAME=… BLOG_PASSWORD=… Edge_System/yolov5/.venv/bin/python -m eval.
 인증: `SEARCHER_TOKEN`이 있으면 그대로, 없으면 `SEARCHER_USERNAME`/`SEARCHER_PASSWORD`(아이디 기본 `searcher1`, 비밀번호는 없으면 `DEMO_PASSWORD`, 기본값 없음)로 `POST /api-token-auth/`.
 
 주요 옵션: `--edge-id`/`--all-edges`(필수), `--cams cam01,cam02`, `--iou 0.5`, `--frame-tol 2`, `--appear-tol 1.0`(초),
-`--no-time-filter`, `--persons P01,P02`, `--radius 1000`, `--search-timeout 20`(에지가 검색어 임베딩을 보낼 때까지), `--poll 0.5`, `--keep-cases`,
+`--no-time-filter`, `--persons P01,P02`, `--search-timeout 20`(에지가 검색어 임베딩을 보낼 때까지), `--poll 0.5`, `--keep-cases`,
 에지 판정 `--detect-fps 5`, `--fps-ratio 0.9`, `--queue-slope-thr 0.02`, `--slope-thr 0.02`, `--lag-thr 5`, `--min-rows 3`, `--warmup 0`.
 
 출력: `eval/out/<dataset 이름>/` — `report.md`, `metrics.json`, `matches.json`(목격별 pid·IoU·등장 구간), `sightings.json`(서버에서 받은 경우), `charts/*.png`.
@@ -87,7 +87,7 @@ BLOG_USERNAME=… BLOG_PASSWORD=… Edge_System/yolov5/.venv/bin/python -m eval.
 - **등장당 목격 수**: 검출된 등장 하나에 붙은 목격 수 평균 (1 = Change Detection 이상적). 히스토그램도 출력
 - **비매칭 비율**: IoU ≥ 0.5 인 GT 가 없는 목격 / 전체 (오검출·bbox 불량)
 - **속성 정확도**: 매칭된 목격의 `attributes` vs 그 인물 GT. 정확도 = 정답/(정답+오답+어휘 밖), `unknown`은 따로(비율), GT 가 null 인 필드는 제외. soft = attributes.json 유사도 부분 점수(unknown 0.3). 색 필드 혼동 행렬 차트
-- **검색**: 인물마다 GT 속성을 `query_attrs`로 `POST /api/cases/` (missing_time = 시나리오 시작, last_x/y = 첫 등장 카메라 위치, radius 1000m) → `emb_status=ready`(에지가 검색어 임베딩을 보내 서버 랭킹이 끝남) 또는 타임아웃까지 `GET /api/cases/{id}/` 폴링 → 그 상태 하나로 평가. 상위 5 후보마다 `GET /api/candidates/{id}/route/`. **평가 중 에지가 켜져 있어야 한다** (꺼져 있으면 타임아웃 → 후보 없음 = 놓침)
+- **검색**: 인물마다 GT 속성을 `query_attrs`로 `POST /api/cases/` (missing_time = 시나리오 시작. 서버 후보 범위는 시간 조건만) → `emb_status=ready`(에지가 검색어 임베딩을 보내 서버 랭킹이 끝남) 또는 타임아웃까지 `GET /api/cases/{id}/` 폴링 → 그 상태 하나로 평가. 상위 5 후보마다 `GET /api/candidates/{id}/route/`. **평가 중 에지가 켜져 있어야 한다** (꺼져 있으면 타임아웃 → 후보 없음 = 놓침)
   - 후보 pid = 동선 목격의 과반(> 50%)이 매칭된 pid
   - Top-1 / Top-5 = 정답 후보의 순위
   - 동선 정밀도 = 정답 후보 동선 중 그 pid 목격 비율, 재현율 = 그 pid 로 매칭된 전체 목격 중 동선에 포함된 비율

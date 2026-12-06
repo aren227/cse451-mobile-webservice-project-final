@@ -211,21 +211,13 @@ def normalize_query_attrs(value):
 
 
 class CaseCreateSerializer(serializers.Serializer):
-    """POST /api/cases/ (앱 수색 폼)"""
+    """POST /api/cases/ (앱 수색 폼). 정의 안 된 필드(옛 앱의 last_x·last_y·radius_m 등)는 무시"""
     title = serializers.CharField(max_length=200, required=False, allow_blank=True, default='')
     query_attrs = JSONStringField()
     missing_time = serializers.DateTimeField(required=False, allow_null=True, default=None)
-    last_x = serializers.FloatField(required=False, allow_null=True, default=None)
-    last_y = serializers.FloatField(required=False, allow_null=True, default=None)
-    radius_m = serializers.FloatField(required=False, min_value=0)  # 없으면 모델 기본값 DEFAULT_RADIUS_M
 
     def validate_query_attrs(self, value):
         return normalize_query_attrs(value)
-
-    def validate(self, data):
-        if (data.get('last_x') is None) != (data.get('last_y') is None):
-            raise serializers.ValidationError({'last_x': ['last_x, last_y는 같이 보내야 합니다.']})
-        return data
 
     def create(self, data):
         data = dict(data)
@@ -263,9 +255,6 @@ def case_json(case, request, with_candidates=False):
         'query_attrs': {f: (case.query_attrs or {}).get(f) for f in FIELDS},
         'query_text_en': case.query_text_en,
         'missing_time': iso(case.missing_time),
-        'last_x': case.last_x,
-        'last_y': case.last_y,
-        'radius_m': case.radius_m,
         'created_at': iso(case.created_at),
         'closed_at': iso(case.closed_at),
     }

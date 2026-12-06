@@ -8,7 +8,6 @@ import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RectF;
 import android.util.AttributeSet;
-import android.view.MotionEvent;
 import android.view.View;
 
 import org.json.JSONArray;
@@ -21,14 +20,10 @@ import java.util.Map;
 
 /**
  * 지도 라이브러리 없이 map.png 위에 Canvas로 그리는 지도.
- * 카메라 마커(시야 방향), 수색 반경 원, 시간순 번호·화살표 동선, 마지막 목격 강조.
+ * 카메라 마커(시야 방향), 시간순 번호·화살표 동선, 마지막 목격 강조.
  * 월드 → 지도 픽셀 (contracts §4.1): px = (x - origin_x) * px_per_m, py = (origin_y - y) * px_per_m
  */
 public class RouteMapView extends View {
-    public interface OnPickListener {
-        void onPick(double x, double y);
-    }
-
     private static class Cam {
         String id;
         double x, y;
@@ -48,9 +43,6 @@ public class RouteMapView extends View {
     private int mapW, mapH;
     private final List<Cam> cams = new ArrayList<>();
     private final List<Pt> route = new ArrayList<>();
-    private boolean hasCircle;
-    private double cx, cy, radiusM;
-    private OnPickListener pickListener;
 
     private final float d;  // dp → px
     private final Paint bmpPaint = new Paint(Paint.FILTER_BITMAP_FLAG);
@@ -109,22 +101,6 @@ public class RouteMapView extends View {
         invalidate();
     }
 
-    /** 수색 반경 원 (x 또는 y가 null이면 지움) */
-    public void setCircle(Double x, Double y, double radius) {
-        hasCircle = x != null && y != null;
-        if (hasCircle) {
-            cx = x;
-            cy = y;
-        }
-        radiusM = radius;
-        invalidate();
-    }
-
-    /** 수색 생성 화면: 지도를 누르면 그 위치의 월드 좌표를 알려 줌 */
-    public void setOnPickListener(OnPickListener l) {
-        pickListener = l;
-    }
-
     @Override
     protected void onMeasure(int widthSpec, int heightSpec) {
         int width = MeasureSpec.getSize(widthSpec);
@@ -158,30 +134,8 @@ public class RouteMapView extends View {
             rect.set(offX, offY, offX + mapW * scale, offY + mapH * scale);
             canvas.drawBitmap(map, null, rect, bmpPaint);
         }
-        drawCircle(canvas);
         drawCameras(canvas);
         drawRoute(canvas);
-    }
-
-    private void drawCircle(Canvas canvas) {
-        if (!hasCircle) {
-            return;
-        }
-        float x = sx(cx), y = sy(cy);
-        float r = (float) (radiusM * pxPerM * scale);
-        fill.setStyle(Paint.Style.FILL);
-        fill.setColor(0x221E88E5);
-        canvas.drawCircle(x, y, r, fill);
-        line.setColor(0xCC1E88E5);
-        line.setStrokeWidth(2 * d);
-        canvas.drawCircle(x, y, r, line);
-        // 마지막 위치 표시 (X)
-        line.setColor(0xFF0D47A1);
-        line.setStrokeWidth(3 * d);
-        float k = 6 * d;
-        canvas.drawLine(x - k, y - k, x + k, y + k, line);
-        canvas.drawLine(x - k, y + k, x + k, y - k, line);
-        drawLabel(canvas, "마지막 위치", x, y + 18 * d, 0xFF0D47A1);
     }
 
     private void drawCameras(Canvas canvas) {
@@ -277,29 +231,5 @@ public class RouteMapView extends View {
         text.setStyle(Paint.Style.FILL);
         text.setColor(color);
         canvas.drawText(s, x, y, text);
-    }
-
-    @Override
-    public boolean onTouchEvent(MotionEvent e) {
-        if (pickListener == null || mapW <= 0) {
-            return super.onTouchEvent(e);
-        }
-        if (e.getAction() == MotionEvent.ACTION_DOWN) {
-            return true;
-        }
-        if (e.getAction() == MotionEvent.ACTION_UP) {
-            float px = (e.getX() - offX) / scale, py = (e.getY() - offY) / scale;
-            if (px >= 0 && py >= 0 && px <= mapW && py <= mapH) {
-                pickListener.onPick(px / pxPerM + originX, originY - py / pxPerM);
-            }
-            performClick();
-            return true;
-        }
-        return super.onTouchEvent(e);
-    }
-
-    @Override
-    public boolean performClick() {
-        return super.performClick();
     }
 }

@@ -14,8 +14,8 @@ from .helpers import (DIM, MODEL, T0, TARGET_ATTRS, SearchTestCase, Vec, cleanup
 SIGHTING_KEYS = {'id', 'camera', 'edge_id', 'track_id', 't_start', 't_end', 't_best', 'frame_idx', 'bbox',
                  'attributes', 'description_ko', 'sentence_en', 'yolo_items', 'quality', 'image_url',
                  'frame_image_url', 'created_at'}
-CASE_KEYS = {'id', 'title', 'status', 'emb_status', 'query_attrs', 'query_text_en', 'missing_time', 'last_x',
-             'last_y', 'radius_m', 'created_at', 'closed_at'}
+CASE_KEYS = {'id', 'title', 'status', 'emb_status', 'query_attrs', 'query_text_en', 'missing_time',
+             'created_at', 'closed_at'}
 CANDIDATE_KEYS = {'id', 'case_id', 'rank', 'score', 'attr_score', 'emb_score', 'matched_attrs',
                   'num_sightings', 'rep_sighting', 'last_sighting', 'confirmed'}
 ISO_MS = r'^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}\+09:00$'
@@ -255,13 +255,20 @@ class CaseApiTest(SearchTestCase):
         self.assertEqual(r.status_code, 400)
         r = self.searcher_c.post('/api/cases/', {'query_attrs': {'shoe': 'red'}}, format='json')
         self.assertEqual(r.status_code, 400)
-        r = self.searcher_c.post('/api/cases/', {'query_attrs': {}, 'last_x': 1.0}, format='json')
-        self.assertEqual(r.status_code, 400)
         # 'unknown'은 null로, 제목이 없으면 "실종자 수색"
         r = self.searcher_c.post('/api/cases/', {'query_attrs': {'gender': 'unknown'}}, format='json')
         self.assertEqual(r.status_code, 201)
         self.assertIsNone(r.json()['query_attrs']['gender'])
         self.assertEqual(r.json()['title'], '실종자 수색')
+
+    def test_old_location_fields_are_ignored(self):
+        # 옛 앱이 보내는 마지막 위치·반경은 오류 없이 무시하고 응답에도 없음
+        r = self.searcher_c.post('/api/cases/', {'query_attrs': {}, 'last_x': 1.0, 'last_y': 2.0, 'radius_m': 300},
+                                 format='json')
+        self.assertEqual(r.status_code, 201, r.content)
+        self.assertEqual(set(r.json()), CASE_KEYS | {'candidates'})
+        r = self.searcher_c.post('/api/cases/', {'query_attrs': {}, 'last_x': 1.0}, format='json')
+        self.assertEqual(r.status_code, 201, r.content)
 
     def test_list_excludes_candidates_and_filters_status(self):
         a = self.create_case(title='A')
@@ -348,7 +355,7 @@ class ConfirmTest(SearchTestCase):
         other = v.rand()
         for t in (420, 520):
             make_sighting(cam1, T0 + timedelta(seconds=t), TARGET_ATTRS, v.near(other))
-        self.case = self.create_case(radius_m=100)
+        self.case = self.create_case()
         self.post_embedding(self.case['id'], self.q)
         self.cands = self.searcher_c.get(f"/api/cases/{self.case['id']}/").json()['candidates']
 
@@ -457,11 +464,13 @@ class AlertTest(SearchTestCase):
         self.assertFalse(CaseAlert.objects.filter(case_id=case2['id']).exists())
         self.assertTrue(CaseAlert.objects.filter(case_id=self.case['id']).exists())  # 임베딩이 있는 수색은 알림
 
-    def test_unreachable_upload_does_not_alert(self):
-        make_camera('camFar', 5000, 0)
-        self.upload(cam='camFar', t=T0 + timedelta(seconds=600), attrs=TARGET_ATTRS,
-                    img=self.v.near(self.target))
+    def test_upload_before_missing_time_does_not_alert(self):
+        # 후보 범위는 시간 조건만: 실종 시각 − 30분보다 이른 기록은 알림 없음 (먼 카메라는 알림)
+        self.upload(cam='cam01', t=T0 - timedelta(hours=2), attrs=TARGET_ATTRS, img=self.v.near(self.target))
         self.assertFalse(CaseAlert.objects.exists())
+        make_camera('camFar', 5000, 0)
+        self.upload(cam='camFar', t=T0 + timedelta(seconds=600), attrs=TARGET_ATTRS, img=self.v.near(self.target))
+        self.assertEqual(CaseAlert.objects.count(), 1)
 
     def test_upload_does_not_fail_when_no_cases(self):
         SearchCase.objects.all().delete()

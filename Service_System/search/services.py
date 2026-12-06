@@ -3,7 +3,6 @@
 검색어 임베딩(에지가 계산)이 있어야 랭킹·알림을 한다. 에지가 꺼져 있으면 수색은 "임베딩 대기"로 남는다.
 """
 import logging
-import math
 from collections import Counter
 from datetime import timedelta
 
@@ -19,25 +18,28 @@ from .scoring import conf
 log = logging.getLogger(__name__)
 
 
-# ---------------------------------------------------------------- 후보 범위
+# ---------------------------------------------------------------- 후보 범위 (시간 조건만)
+
+def time_from(case):
+    """후보 범위 시작 시각 = 실종 시각 − TIME_MARGIN_MIN. 실종 시각이 없으면 None (모든 기록)"""
+    if not case.missing_time:
+        return None
+    return case.missing_time - timedelta(minutes=conf()['TIME_MARGIN_MIN'])
+
 
 def time_pool(case):
-    """시간 조건(t_best >= 실종 시각 − TIME_MARGIN_MIN)만 맞는 기록 (SQL로 먼저 거름, t_best 순)"""
+    """후보 범위 안 기록 (SQL로 거름, t_best 순). 랭킹이 씀"""
     qs = Sighting.objects.select_related('camera').order_by('t_best', 'id')
-    if case.missing_time:
-        qs = qs.filter(t_best__gte=case.missing_time - timedelta(minutes=conf()['TIME_MARGIN_MIN']))
+    start = time_from(case)
+    if start is not None:
+        qs = qs.filter(t_best__gte=start)
     return list(qs)
 
 
-def in_range(case, s):
-    """후보 범위: 시간 + 위치(카메라와 마지막 위치 거리 <= 반경 + V_MAX·경과시간). 실종 시각·위치가 없으면 그 조건은 통과"""
-    if case.missing_time and s.t_best < case.missing_time - timedelta(minutes=conf()['TIME_MARGIN_MIN']):
-        return False
-    if case.last_x is None or case.last_y is None:
-        return True
-    elapsed = max(0.0, (s.t_best - case.missing_time).total_seconds()) if case.missing_time else 0.0
-    d = math.hypot(s.camera.x - case.last_x, s.camera.y - case.last_y)
-    return d <= case.radius_m + conf()['V_MAX'] * elapsed
+def in_time(case, s):
+    """기록 하나가 후보 범위 안인지. 새 목격 알림이 씀"""
+    start = time_from(case)
+    return start is None or s.t_best >= start
 
 
 # ---------------------------------------------------------------- 점수
@@ -83,7 +85,7 @@ def rank_case(case):
     c = conf()
     q = from_bytes(case.query_emb)
     # 후보 범위 안 기록에 점수를 매기고 S 상위 GROUP_POOL개를 S 순서대로 묶음
-    rows = [s for s in time_pool(case) if in_range(case, s)]
+    rows = time_pool(case)
     for s in rows:
         s.score, s.attr_score, s.emb_score, s.matched_attrs = score_one(case, s, q)
     rows = sorted(rows, key=lambda s: (-s.score, s.id))[:c['GROUP_POOL']]
@@ -135,7 +137,7 @@ def confirm_candidate(cand):
 
 def alert_score(case, s):
     """후보 범위 안이고 그 기록의 S(랭킹과 같은 점수) >= ALERT_SCORE면 S, 아니면 None"""
-    if not in_range(case, s):
+    if not in_time(case, s):
         return None
     score = score_one(case, s, from_bytes(case.query_emb))[0]
     return score if score >= conf()['ALERT_SCORE'] else None

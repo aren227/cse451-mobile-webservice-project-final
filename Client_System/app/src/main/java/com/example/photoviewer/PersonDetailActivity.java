@@ -20,7 +20,7 @@ import org.json.JSONObject;
 import java.io.IOException;
 
 /**
- * 4. 인물 상세: RouteMapView(지도 + 카메라 + 시간순 동선 + 마지막 목격 + 수색 반경) + 시간순 목격 타임라인.
+ * 4. 인물 상세: RouteMapView(지도 + 카메라 + 시간순 동선 + 마지막 목격) + 시간순 목격 타임라인.
  * "이 사람 맞음" = 이 후보를 실종자로 표시하고 수색을 발견으로 끝냄 (POST /api/candidates/{id}/confirm/).
  * 끝난 수색은 읽기만 (버튼 숨김).
  */
@@ -52,7 +52,7 @@ public class PersonDetailActivity extends BaseActivity {
         btnConfirm = findViewById(R.id.btn_confirm);
         timeline = findViewById(R.id.timeline);
         ((TextView) findViewById(R.id.text_legend)).setText(
-                "번호 = 시간순 목격 · 빨강 = 마지막 목격 · 파란 원 = 수색 반경 · 회색 부채꼴 = 카메라 시야");
+                "번호 = 시간순 목격 · 빨강 = 마지막 목격 · 회색 부채꼴 = 카메라 시야");
         btnConfirm.setOnClickListener(v -> confirm());
         load();
     }
@@ -81,9 +81,6 @@ public class PersonDetailActivity extends BaseActivity {
         }, d -> {
             caseJson = d.caseJson;
             mapView.setMap(d.mapBitmap, d.map);
-            if (ApiClient.has(caseJson, "last_x")) {
-                mapView.setCircle(caseJson.optDouble("last_x"), caseJson.optDouble("last_y"), caseJson.optDouble("radius_m"));
-            }
             bindCandidate(d.cand);
             bindRoute(d.route);
         }, e -> {

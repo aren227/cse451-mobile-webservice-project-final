@@ -5,8 +5,6 @@ from django.conf import settings
 from django.db import models
 from django.utils import timezone
 
-from .scoring import conf
-
 
 class Camera(models.Model):
     code = models.CharField('카메라 ID', max_length=32, unique=True)  # cam01
@@ -107,10 +105,6 @@ class Sighting(models.Model):
         return f'#{self.pk} {self.camera.code} {timezone.localtime(self.t_best):%m-%d %H:%M:%S}'
 
 
-def default_radius_m():
-    return conf()['DEFAULT_RADIUS_M']
-
-
 class SearchCase(models.Model):
     # found = "이 사람 맞음"으로 끝냄, closed = 찾지 못하고 끝냄. 끝난 수색은 읽기만 가능
     STATUS_CHOICES = [('active', '진행 중'), ('found', '발견'), ('closed', '종료')]
@@ -123,9 +117,6 @@ class SearchCase(models.Model):
     query_attrs = models.JSONField(default=dict)  # 9개 필드, 미지정은 null
     query_text_en = models.TextField(blank=True, default='')
     missing_time = models.DateTimeField(null=True, blank=True)
-    last_x = models.FloatField(null=True, blank=True)
-    last_y = models.FloatField(null=True, blank=True)
-    radius_m = models.FloatField(default=default_radius_m)
     status = models.CharField(max_length=10, choices=STATUS_CHOICES, default='active', db_index=True)
     # 검색어 CLIP 텍스트 임베딩 (에지가 계산해서 보냄)
     query_emb = models.BinaryField(null=True, blank=True)

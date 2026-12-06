@@ -131,7 +131,7 @@ class RankingApiTest(SearchTestCase):
         self.too_early = make_sighting(c['cam01'], T0 - timedelta(hours=2), TARGET_ATTRS, v.near(self.target)).id
 
     def test_planted_target_ranks_first(self):
-        case = self.create_case(radius_m=300)
+        case = self.create_case()
         self.assertEqual((case['emb_status'], case['candidates']), ('pending', []))
         self.assertEqual(case['query_text_en'],
                          'a photo of an elderly man wearing a gray padded jacket and black pants, carrying a cane.')
@@ -175,24 +175,31 @@ class RankingApiTest(SearchTestCase):
         body = self.searcher_c.get(f"/api/cases/{case['id']}/").json()
         self.assertEqual((body['emb_status'], body['candidates']), ('ready', []))
 
+    def route_ids(self, case_id):
+        """후보별 동선 기록 id 목록"""
+        cands = self.searcher_c.get(f'/api/cases/{case_id}/').json()['candidates']
+        return [[p['sighting']['id'] for p in self.searcher_c.get(f"/api/candidates/{c['id']}/route/").json()['points']]
+                for c in cands]
+
     def test_impossible_pair_is_not_merged(self):
         # 같은 외형이지만 1000m 떨어진 카메라에 20초 차이 → 같은 사람일 수 없음
         far = make_sighting(self.cams['camFar'], T0 + timedelta(seconds=80), TARGET_ATTRS, self.v.near(self.target))
-        case = self.create_case(radius_m=2000)
+        case = self.create_case()
         self.post_embedding(case['id'], self.q)
-        cands = self.searcher_c.get(f"/api/cases/{case['id']}/").json()['candidates']
-        for cnd in cands:
-            ids = {p['sighting']['id'] for p in
-                   self.searcher_c.get(f"/api/candidates/{cnd['id']}/route/").json()['points']}
+        routes = self.route_ids(case['id'])
+        for ids in routes:
             self.assertFalse(far.id in ids and self.target_ids[0] in ids)
+        # 위치 조건이 없어 먼 카메라 기록도 후보 범위 안 (따로 후보가 됨)
+        self.assertIn(far.id, sum(routes, []))
 
-    def test_location_filter_excludes_unreachable_camera(self):
-        # 반경 50m, 카메라 1000m → 80초 동안 갈 수 없음
-        far = make_sighting(self.cams['camFar'], T0 + timedelta(seconds=80), TARGET_ATTRS, self.v.near(self.target))
-        case = self.create_case(radius_m=50)
+    def test_time_condition_excludes_old_sightings(self):
+        # 후보 범위 = 시간 조건만: 실종 시각 − 30분보다 이른 기록은 빠지고, 실종 시각이 없으면 다 들어옴
+        case = self.create_case()
         self.post_embedding(case['id'], self.q)
-        cands = self.searcher_c.get(f"/api/cases/{case['id']}/").json()['candidates']
-        self.assertNotIn(far.id, [c['rep_sighting']['id'] for c in cands])
+        self.assertNotIn(self.too_early, sum(self.route_ids(case['id']), []))
+        case = self.create_case(missing_time=None)
+        self.post_embedding(case['id'], self.q)
+        self.assertIn(self.too_early, sum(self.route_ids(case['id']), []))
 
     def test_different_emb_model_gets_zero_embedding_score(self):
         case = self.create_case()

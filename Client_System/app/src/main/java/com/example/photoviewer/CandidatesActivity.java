@@ -25,7 +25,6 @@ import org.json.JSONObject;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 
 /** 3. 후보 목록: 크롭 사진, 유사도 %, 속성 칩, 마지막 목격 카메라·시각. 다시 검색(rerank). 끝난 수색은 읽기만 */
 public class CandidatesActivity extends BaseActivity {
@@ -123,10 +122,6 @@ public class CandidatesActivity extends BaseActivity {
         if (ApiClient.has(c, "missing_time")) {
             meta.append("실종 ").append(Ui.minute(ApiClient.str(c, "missing_time"))).append(" · ");
         }
-        if (ApiClient.has(c, "last_x")) {
-            meta.append(String.format(Locale.US, "마지막 위치 (%.0f, %.0f) 반경 %dm · ",
-                    c.optDouble("last_x"), c.optDouble("last_y"), Math.round(c.optDouble("radius_m"))));
-        }
         meta.append("등록 ").append(Ui.minute(ApiClient.str(c, "created_at")));
         textMeta.setText(meta);
 
@@ -143,7 +138,7 @@ public class CandidatesActivity extends BaseActivity {
             textStatus.setText(!ready ? (active ? "검색어 임베딩 대기 중… (에지가 켜져 있어야 후보가 나옵니다)"
                     : "검색 결과가 나오기 전에 끝난 수색입니다")
                     : "유사 후보 없음\n찾는 사람: " + Vocab.describe(c.optJSONObject("query_attrs"))
-                    + "\n시간·반경 안에서 기준 점수를 넘는 목격이 없습니다. 반경을 넓히거나 잠시 후 다시 검색하세요.");
+                    + "\n시간 범위 안에서 기준 점수를 넘는 목격이 없습니다. 잠시 후 다시 검색하세요.");
         } else {
             textStatus.setVisibility(View.GONE);
         }

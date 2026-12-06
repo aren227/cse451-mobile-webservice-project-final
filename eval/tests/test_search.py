@@ -65,8 +65,8 @@ def test_hit_beyond_k_not_counted():
 
 
 def test_build_case_payload(small_ds):
-    p = build_case_payload(small_ds, "P01", radius_m=500)
-    assert p["last_x"] == -10.0 and p["last_y"] == 0.0           # 첫 등장 cam01
+    p = build_case_payload(small_ds, "P01")
+    assert set(p) == {"title", "query_attrs", "missing_time"}     # 마지막 위치·반경은 보내지 않음
     assert p["missing_time"] == small_ds.manifest["start_time"]
     assert set(p["query_attrs"]) == set(ATTR_FIELDS) and p["query_attrs"]["carry"] == "cane"
     assert build_case_payload(small_ds, "P03") is None             # 등장 없음

@@ -148,8 +148,7 @@ class SearchTestCase(TestCase):
         self.anon_c = client_for()
 
     def create_case(self, client=None, **overrides):
-        data = {'title': '중앙공원 어르신 실종', 'query_attrs': QUERY_ATTRS, 'missing_time': iso(T0),
-                'last_x': 0.0, 'last_y': 0.0, 'radius_m': 300}
+        data = {'title': '중앙공원 어르신 실종', 'query_attrs': QUERY_ATTRS, 'missing_time': iso(T0)}
         data.update(overrides)
         r = (client or self.searcher_c).post('/api/cases/', data, format='json')
         self.assertEqual(r.status_code, 201, r.content)

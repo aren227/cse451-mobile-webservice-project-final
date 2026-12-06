@@ -169,9 +169,8 @@ SEARCH_CONFIG = {
     'ALERT_SCORE': 0.65,       # 새 목격 알림 기준: 그 기록의 S (잠정)
     'SAME_PERSON_COS': 0.85,   # 같은 사람 외형 기준: 묶음 평균 이미지 임베딩과의 코사인 (동선 묶기, 잠정)
     'SAME_PERSON_ATTR': 0.9,   # 같은 사람 속성 기준: 묶음의 모든 기록과 VLM 속성 일치도 (S1에서 정하고 S2·S3로 확인)
-    'TIME_MARGIN_MIN': 30,     # 후보 범위: t_best >= 실종 시각 − 30분
-    'DEFAULT_RADIUS_M': 300.0,  # 수색 반경 기본값 (m). 후보 범위: 거리 <= 반경 + V_MAX·경과시간
-    'V_MAX': 1.5,              # 걷는 속도 상한 (m/s)
+    'TIME_MARGIN_MIN': 30,     # 후보 범위(시간 조건만): t_best >= 실종 시각 − 30분
+    'V_MAX': 1.5,              # 걷는 속도 상한 (m/s). 같은 사람 묶기의 이동 가능 조건에 씀
     'V_SLACK': 1.3,            # 이동 가능 조건: 거리 <= V_MAX·V_SLACK·|Δt| + D_SLACK_M
     'D_SLACK_M': 15.0,         # 카메라 화면 안에서 사람이 서 있는 위치 오차 (m)
     'GROUP_POOL': 200,         # 같은 사람 묶기 대상: S 상위 기록 수

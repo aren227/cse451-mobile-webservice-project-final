@@ -13,20 +13,16 @@ from .api import ApiError
 from .common import ATTR_FIELDS, collapse, norm_edit_distance, sighting_cam
 
 
-def build_case_payload(ds, pid, radius_m=1000.0):
-    """GT 속성 → query_attrs (없는 값·unknown 은 null), 실종 시각 = 시나리오 시작, 위치 = 첫 등장 카메라."""
+def build_case_payload(ds, pid):
+    """GT 속성 → query_attrs (없는 값·unknown 은 null), 실종 시각 = 시나리오 시작. 등장이 없는 인물은 None."""
+    if ds.first_appearance(pid) is None:
+        return None
     attrs = ds.attrs(pid)
     q = {f: (attrs.get(f) if attrs.get(f) not in ("", "unknown") else None) for f in ATTR_FIELDS}
-    first = ds.first_appearance(pid)
-    if first is None:
-        return None
-    cam = ds.cameras[first["cam"]]
     return {
         "title": f"[eval] {ds.scenario_id} {pid}",
         "query_attrs": q,
         "missing_time": ds.manifest["start_time"],
-        "last_x": cam["x"], "last_y": cam["y"],
-        "radius_m": radius_m,
     }
 
 
@@ -133,7 +129,7 @@ def summarize(per_person):
     }
 
 
-def search_metrics(client, ds, pid_of, matches, pids=None, radius_m=1000.0, timeout=20.0, poll=0.5, k=5,
+def search_metrics(client, ds, pid_of, matches, pids=None, timeout=20.0, poll=0.5, k=5,
                    keep_cases=False, log=print, clock=time.monotonic, sleep=time.sleep):
     pid_sids = {}
     for m in matches:
@@ -142,7 +138,7 @@ def search_metrics(client, ds, pid_of, matches, pids=None, radius_m=1000.0, time
     per_person = []
     for pid in pids or list(ds.persons):
         role = (ds.persons.get(pid) or {}).get("role")
-        payload = build_case_payload(ds, pid, radius_m)
+        payload = build_case_payload(ds, pid)
         if payload is None:
             per_person.append({"pid": pid, "role": role, "skipped": "no_appearance"})
             log(f"  [search] {pid}: skip (no GT appearance)")
@@ -177,7 +173,7 @@ def search_metrics(client, ds, pid_of, matches, pids=None, radius_m=1000.0, time
             "ready_sec_max": max([x["ready_sec"] for x in lats if x["ready_sec"] is not None], default=None),
             "num_timed_out": sum(1 for x in lats if x["timed_out"]),
         },
-        "params": {"radius_m": radius_m, "timeout": timeout, "poll": poll, "k": k},
+        "params": {"timeout": timeout, "poll": poll, "k": k},
     }
     if ds.target:
         out["target"] = next((p for p in per_person if p["pid"] == ds.target), None)

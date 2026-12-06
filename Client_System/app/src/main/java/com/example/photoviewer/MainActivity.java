@@ -271,9 +271,6 @@ public class MainActivity extends BaseActivity {
             if (ApiClient.has(c, "missing_time")) {
                 meta.append("실종 ").append(Ui.minute(ApiClient.str(c, "missing_time"))).append(" · ");
             }
-            if (ApiClient.has(c, "last_x")) {
-                meta.append("반경 ").append(Math.round(c.optDouble("radius_m"))).append("m · ");
-            }
             meta.append("등록 ").append(Ui.minute(ApiClient.str(c, "created_at")));
             h.meta.setText(meta);
             h.itemView.setOnClickListener(v -> startActivity(new Intent(MainActivity.this, CandidatesActivity.class)

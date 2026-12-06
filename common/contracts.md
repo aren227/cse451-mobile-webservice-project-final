@@ -198,7 +198,6 @@ dataset/<scenario_id>/
                   "bottom_type": "pants", "bottom_color": "black", "hat": null, "bag": null, "carry": "cane"},
   "query_text_en": "a photo of an elderly man wearing a gray padded jacket and black pants, carrying a cane.",
   "missing_time": "2026-12-05T14:00:00+09:00",
-  "last_x": 0.0, "last_y": -50.0, "radius_m": 300,
   "created_at": "...", "closed_at": null,
   "candidates": [ { "...Candidate..." } ]
 }
@@ -225,7 +224,7 @@ dataset/<scenario_id>/
 | GET | `/api/sightings/` | searcher | `?camera=cam03&edge_id=edge-eval&from=<iso>&to=<iso>&page=&page_size=` | 페이지네이션 `[Sighting]` (t_best 오름차순) |
 | GET | `/api/sightings/{id}/` | searcher | — | `Sighting` |
 | GET | `/api/cases/` | searcher | `?status=active` (쉼표로 여러 개: `?status=found,closed`) | 페이지네이션 `[Case]` (candidates 제외) |
-| POST | `/api/cases/` | searcher | `{"title","query_attrs","missing_time","last_x","last_y","radius_m"}` (앱 수색 폼) | 201 `Case` (`emb_status: pending`, 후보 없음) |
+| POST | `/api/cases/` | searcher | `{"title","query_attrs","missing_time"}` (앱 수색 폼) | 201 `Case` (`emb_status: pending`, 후보 없음) |
 | GET | `/api/cases/{id}/` | searcher | — | `Case` (candidates 포함) |
 | POST | `/api/cases/{id}/rerank/` | searcher | — | `Case` (그 사이 새로 들어온 목격까지 반영해 다시 랭킹. 검색어 임베딩이 없으면 400) |
 | POST | `/api/cases/{id}/close/` | searcher | — (본문은 보지 않음) | `Case` (`status: closed` = 찾지 못하고 끝냄) |
@@ -247,7 +246,8 @@ dataset/<scenario_id>/
   - 새 목격 알림: 진행 중이고 검색어 임베딩이 있는(`ready`) 수색만. 후보 범위 안이고 그 기록의 S(랭킹과 같은 점수) ≥ `ALERT_SCORE`. Alert `score` = S. 끝난 수색에는 새 알림이 생기지 않고 목록에도 안 나옴
   - `GET /api/me/`: 그룹이 없는 로그인 사용자는 `role: null`
   - `GET /api/map/`: 지도가 아직 없으면 404
-  - `POST /api/cases/`: `query_attrs`만 필수(`title`은 선택). `missing_time`이 없으면 시간 필터, `last_x`·`last_y`가 없으면 위치 필터를 건너뜀. `radius_m`이 없으면 서버 기본값(`DEFAULT_RADIUS_M`, 300m)
+  - `POST /api/cases/`: `query_attrs`만 필수(`title`은 선택). 정의 안 된 필드(옛 앱의 `last_x`·`last_y`·`radius_m` 등)는 무시
+  - 후보 범위(랭킹·알림 공통) = **시간 조건만**: `t_best ≥ missing_time − TIME_MARGIN_MIN`(30분). `missing_time`이 없으면 모든 기록. 마지막 위치·수색 반경은 없음
   - `POST /api/candidates/{id}/confirm/`("이 사람 맞음") = 그 후보를 실종자로 표시하고 수색을 발견으로 끝냄. 동선은 검색 때 그대로(기록을 더하지 않음)
   - `POST /api/cases/{id}/close/` = 찾지 못하고 끝냄(`closed`). `found`는 confirm으로만
   - 끝난 수색에 rerank·close·confirm·임베딩 제출 → 400 `{"detail": "이미 끝난 수색입니다 …"}`. 검색어 임베딩이 없는 수색에 rerank → 400 `{"detail": "검색어 임베딩이 아직 없습니다 …"}`
