@@ -10,7 +10,7 @@ from datetime import datetime
 
 import numpy as np
 
-from .bestshot import BestShotBuffer, Shot, crop_image, frame_image, ioa, quality
+from .bestshot import POLICIES, BestShotBuffer, Shot, crop_image, frame_image, ioa, quality
 from .detector import PERSON
 from .timeutil import iso_ms
 from .tracker import Tracker
@@ -42,7 +42,8 @@ class CropJob:
 class CameraEvents:
     def __init__(self, cam_id, mode, emit, metrics, edge_id="edge-1", run_id="0000", tracker_cfg=None,
                  min_track_sec=1.0, min_box_h=80, max_track_sec=20.0, item_conf=0.3, item_ioa=0.3,
-                 final_improve=0.1, crop_margin=0.1, crop_height=256, frame_width=640, quality_cfg=None):
+                 final_improve=0.1, crop_margin=0.1, crop_height=256, frame_width=640, quality_cfg=None,
+                 shot_policy="best"):
         self.cam = cam_id
         self.mode = mode
         self.track_prefix = f"{edge_id}:{cam_id}:{run_id}-"  # 실행마다 run_id가 달라 재시작해도 track_id가 안 겹침
@@ -59,6 +60,10 @@ class CameraEvents:
         self.crop_height = crop_height
         self.frame_width = frame_width
         self.quality_cfg = quality_cfg or {}
+        if shot_policy not in POLICIES:
+            raise ValueError(f"shot_policy는 {POLICIES} 중 하나: {shot_policy}")
+        self.shot_policy = shot_policy  # best(베스트샷) | first(첫 프레임, 적용 전 비교용)
+        self.shot_label = "베스트샷" if shot_policy == "best" else "첫 프레임"
 
     def track_id(self, t):
         return f"{self.track_prefix}{t.number}"
@@ -78,7 +83,7 @@ class CameraEvents:
             score, _ = quality(frame.image, box, float(persons[d, 4]), others, **self.quality_cfg)
             held = {name for name, ib in items if ioa(np.asarray(ib, float), [box])[0] >= self.item_ioa}
             if "buf" not in t.data:
-                t.data.update(buf=BestShotBuffer(), t_first=frame.t, interim=None)
+                t.data.update(buf=BestShotBuffer(self.shot_policy), t_first=frame.t, interim=None)
             t.data["t_last"] = frame.t
             t.data["buf"].offer(Shot(score, frame.image, box.copy(), float(persons[d, 4]), ts, frame.t,
                                      frame.frame_idx, held))
@@ -93,7 +98,7 @@ class CameraEvents:
                 job = self._job(t)
                 if job:
                     t.data["interim"] = job.quality
-                    t.data["buf"] = BestShotBuffer()  # 이후 구간의 베스트샷을 새로 모음
+                    t.data["buf"] = BestShotBuffer(self.shot_policy)  # 이후 구간의 베스트샷을 새로 모음
                     log.info("트랙 %s %.0f초 경과 → 중간 전송 q=%.3f", self.track_id(t), t.duration, job.quality)
                     self.emit(job)
 
@@ -117,7 +122,7 @@ class CameraEvents:
         if reason is None and prev is not None and (best is None or best.score <= prev * (1 + self.final_improve)):
             reason = "중간 전송으로 충분"
         log.info("트랙 종료 %s dur=%.1fs hits=%d max_h=%.0f → %s", self.track_id(t), t.duration, t.hits,
-                 t.max_h, f"제외({reason})" if reason else f"베스트샷 q={best.score:.3f} f={best.frame_idx}")
+                 t.max_h, f"제외({reason})" if reason else f"{self.shot_label} q={best.score:.3f} f={best.frame_idx}")
         if reason is None:
             job = self._job(t)
             if job:

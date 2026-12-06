@@ -17,7 +17,7 @@ SearchJobWorker (2초 폴링, CLIP 텍스트 인코더 공유) / Metrics (10초�
 | `detector.py` | 로컬 레포 `DetectMultiBackend`로 yolov5s 배치 추론 (person, backpack, umbrella, handbag, suitcase) |
 | `tracker.py` | IoU + 등속 예측, ByteTrack식 2단계 매칭. 3프레임 연속 → 시작, 1.5초 안 보임 → 종료 |
 | `events.py` | 트랙 시작/종료 이벤트, 업로드 조건(≥1초, 최대 높이 ≥80px), 20초 넘는 트랙 중간 전송 |
-| `bestshot.py` | 품질 점수(크기×conf×완전성×(1−겹침)), 크롭(10% 여유, 세로 256)·프레임(가로 640, bbox) |
+| `bestshot.py` | 품질 점수(크기×conf×완전성×(1−겹침)), 트랙별 최고 1장(F3, `events.shot_policy: first`면 첫 프레임 = 적용 전 비교용), 크롭(10% 여유, 세로 256)·프레임(가로 640, bbox) |
 | `attributes.py` | `OllamaVLM`(JSON 스키마 enum 강제, temperature 0) / `NullVLM`(VLM 없이) — 같은 메서드 `extract`·`check` |
 | `embedder.py` | open_clip ViT-B-32 임베딩(이미지 = 크롭 외형, 텍스트 = search-job 검색어), base64 float32 LE |
 | `ai_worker.py` | 크롭 큐(`CropQueue`, 품질 높은 것부터) + AI 워커 스레드(VLM·CLIP·multipart 필드·업로드) |

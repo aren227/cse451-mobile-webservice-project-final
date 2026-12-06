@@ -160,6 +160,8 @@ def main():
     # ---- 입력·이벤트 ----
     ecfg = dict(cfg.get("events") or {})
     ccfg = cfg.get("crop") or {}
+    if ecfg.get("shot_policy", "best") != "best":
+        log.warning("events.shot_policy=%s — 베스트샷 대신 트랙 첫 프레임을 씀 (적용 전 비교 측정용)", ecfg["shot_policy"])
 
     def emit(job):
         dropped = crops.put(job)

@@ -150,6 +150,14 @@ def test_bestshot_buffer_keeps_max_and_items():
     assert buf.yolo_items() == ["backpack"]  # 2프레임 이상 겹친 것만 (우산은 1번)
 
 
+def test_bestshot_buffer_first_policy_keeps_first_frame():
+    buf = BestShotBuffer("first")
+    f = textured()
+    for i, s in enumerate([0.2, 0.7, 0.4]):
+        buf.offer(Shot(s, f, np.array([0, 0, 10, 20.0]), 0.9, i * 0.2, T0 + timedelta(seconds=i * 0.2), i, set()))
+    assert buf.best.score == 0.2 and buf.best.frame_idx == 0  # 품질이 더 좋은 샷이 와도 첫 프레임 유지
+
+
 def test_crop_and_frame_image_sizes():
     f = textured()
     c = crop_image(f, np.array([500, 100, 560, 260.0]))

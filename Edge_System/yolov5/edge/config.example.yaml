@@ -46,6 +46,7 @@ events:
   final_improve: 0.1       # 중간 전송 후 종료 때 품질이 10% 이상 좋아졌으면 다시 전송
   item_conf: 0.3           # 가방·우산 검출 conf
   item_ioa: 0.3            # 소지품 박스가 사람 박스와 이 비율 이상 겹치면 그 사람 소지품
+  shot_policy: best        # best(트랙에서 품질 점수 최고 1장, F3) | first(트랙 첫 프레임 = 기존 등장 순간, 적용 전 비교 측정용)
 
 bestshot:
   size_ref: 0.5            # bbox 세로가 화면의 50% 이상이면 크기 점수 1

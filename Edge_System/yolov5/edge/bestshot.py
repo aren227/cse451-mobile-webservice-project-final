@@ -1,7 +1,7 @@
-"""베스트샷 선택.
+"""베스트샷 선택 (F3).
 
 점수 = 크기 × conf × 완전성 × (1 − 다른 사람과 겹침), 0~1
-트랙마다 최고 점수 1장만 유지.
+트랙마다 최고 점수 1장만 유지. policy=first면 트랙 첫 프레임(기존 Change Detection의 등장 순간)을 유지 — 적용 전 비교 측정용.
 """
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -50,17 +50,21 @@ class Shot:
     items: set = field(default_factory=set)
 
 
-class BestShotBuffer:
-    """트랙 하나의 베스트샷 + 소지품(YOLO) 집계"""
+POLICIES = ("best", "first")
 
-    def __init__(self):
+
+class BestShotBuffer:
+    """트랙 하나의 베스트샷 + 소지품(YOLO) 집계. policy: best(품질 최고) | first(첫 프레임)"""
+
+    def __init__(self, policy="best"):
+        self.policy = policy
         self.best = None
         self.item_counts = {}
 
     def offer(self, shot):
         for it in shot.items:
             self.item_counts[it] = self.item_counts.get(it, 0) + 1
-        if self.best is None or shot.score > self.best.score:
+        if self.best is None or (self.policy == "best" and shot.score > self.best.score):
             self.best = shot
             return True
         return False
