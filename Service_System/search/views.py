@@ -16,10 +16,10 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from . import services
-from .models import Camera, Candidate, CaseAlert, MapInfo, Place, SearchCase, Sighting
+from .models import Camera, Candidate, CaseAlert, MapInfo, SearchCase, Sighting
 from .pagination import StandardPagination
 from .permissions import IsAdmin, IsDevice, IsSearcher, is_admin, role_of
-from .serializers import (CameraSerializer, CaseCreateSerializer, EmbeddingSerializer, PlaceSerializer,
+from .serializers import (CameraSerializer, CaseCreateSerializer, EmbeddingSerializer,
                           SightingSerializer, SightingUploadSerializer, abs_url, alert_json, camera_json, case_json,
                           iso, route_json, sighting_json)
 from .vocab import get_vocab
@@ -74,7 +74,7 @@ class VocabView(APIView):
         return Response(get_vocab())
 
 
-# ---------------------------------------------------------------- 카메라·장소·지도
+# ---------------------------------------------------------------- 카메라·지도
 
 class CameraListView(APIView):
     permission_classes = [IsAuthenticated]
@@ -103,23 +103,6 @@ class CameraBulkView(APIView):
         ser.is_valid(raise_exception=True)
         return Response(_upsert(ser.validated_data, 'id', Camera, 'code',
                                 ['name', 'x', 'y', 'yaw_deg', 'fov_deg', 'active']))
-
-
-class PlaceListView(APIView):
-    permission_classes = [IsAuthenticated]
-
-    def get(self, request):
-        return Response([PlaceSerializer(p).data for p in Place.objects.all()])
-
-
-class PlaceBulkView(APIView):
-    """{"places": [...]} → name 기준 upsert"""
-    permission_classes = [IsAdmin]
-
-    def post(self, request):
-        ser = PlaceSerializer(data=request.data.get('places'), many=True)
-        ser.is_valid(raise_exception=True)
-        return Response(_upsert(ser.validated_data, 'name', Place, 'name', ['x', 'y']))
 
 
 def map_json(m, request):

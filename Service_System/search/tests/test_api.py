@@ -79,7 +79,7 @@ class PermissionTest(SearchTestCase):
         self.assertEqual(r.status_code, 201)
 
 
-class CameraPlaceMapTest(SearchTestCase):
+class CameraMapTest(SearchTestCase):
     def test_camera_bulk_upsert_and_list(self):
         data = {'cameras': [
             {'id': 'cam01', 'name': '중앙공원 입구', 'x': 12.5, 'y': -40.0, 'yaw_deg': 90.0, 'fov_deg': 65.0},
@@ -99,11 +99,9 @@ class CameraPlaceMapTest(SearchTestCase):
         r = self.admin_c.post('/api/cameras/bulk/', {'cameras': [{'id': 'cam01'}]}, format='json')
         self.assertEqual(r.status_code, 400)
 
-    def test_places_bulk_and_list(self):
-        data = {'places': [{'name': '중앙공원', 'x': 0.0, 'y': -50.0}]}
-        self.assertEqual(self.admin_c.post('/api/places/bulk/', data, format='json').json(),
-                         {'created': 1, 'updated': 0})
-        self.assertEqual(self.device_c.get('/api/places/').json(), data['places'])
+    def test_places_api_removed(self):
+        # 장소 목록(옛 수색 폼의 "마지막 목격 장소")은 삭제. 목격 장소는 카메라 이름·좌표
+        self.assertEqual(self.searcher_c.get('/api/places/').status_code, 404)
 
     def test_map_upload_and_get(self):
         self.assertEqual(self.searcher_c.get('/api/map/').status_code, 404)

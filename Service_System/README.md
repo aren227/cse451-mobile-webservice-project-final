@@ -33,7 +33,7 @@ uv가 없으면 `python3 -m venv .venv && .venv/bin/pip install -r requirements.
 ```bash
 python manage.py seed_demo                 # admin / edge1(device) / searcher1(searcher) + 토큰 출력
 python manage.py runserver                 # 에뮬레이터에서 쓰려면 runserver 0.0.0.0:8000
-# 카메라·장소·지도 등록 (관리자 API, 목격 업로드 없음). 서버가 켜진 상태에서 레포 루트에서:
+# 카메라·지도 등록 (관리자 API, 목격 업로드 없음). 서버가 켜진 상태에서 레포 루트에서:
 #   eval/.venv/bin/python tools/seed_demo_data.py --dataset dataset/S1 --no-base [--server http://127.0.0.1:8010]
 ```
 
@@ -78,7 +78,7 @@ cp ../common/attributes.json ../common/sentence.py search/vocab/
 
 | 경로 | 내용 |
 |---|---|
-| `search/models.py` | Camera, Place, MapInfo, Sighting, SearchCase, Candidate(+CandidateSighting), CaseAlert |
+| `search/models.py` | Camera, MapInfo, Sighting, SearchCase, Candidate(+CandidateSighting), CaseAlert |
 | `search/views.py`, `api_urls.py` | `/api/` 엔드포인트 (contracts §5.3) |
 | `search/services.py` | 후보 범위(시간 조건), 기록별 점수(`score_one`), 랭킹, 검색어 임베딩 받기, 수색 끝내기(`end_case`·"이 사람 맞음"), 새 목격 알림, 트랙 upsert |
 | `search/scoring.py` | 속성 점수, 외형 점수(고정 구간), S 합치기, 같은 사람 규칙(평균 외형 코사인 + 이동 가능)과 탐욕 묶기 (numpy) |

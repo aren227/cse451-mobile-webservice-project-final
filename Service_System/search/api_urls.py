@@ -8,8 +8,6 @@ urlpatterns = [
     path('vocab/', views.VocabView.as_view()),
     path('cameras/', views.CameraListView.as_view()),
     path('cameras/bulk/', views.CameraBulkView.as_view()),
-    path('places/', views.PlaceListView.as_view()),
-    path('places/bulk/', views.PlaceBulkView.as_view()),
     path('map/', views.MapView.as_view()),
     path('sightings/', views.SightingListView.as_view()),
     path('sightings/<int:pk>/', views.SightingDetailView.as_view()),

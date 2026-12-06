@@ -7,11 +7,11 @@ Unity 실제 데이터와 에지가 준비되기 전에 Android 앱 전체 흐�
     eval/.venv/bin/python tools/seed_demo_data.py                        # dataset/FAKE → http://127.0.0.1:8000
     eval/.venv/bin/python tools/seed_demo_data.py --reset --serve-search-jobs   # 초기화 + 업로드 + 검색어 임베딩 응답 (Ctrl-C로 종료)
     eval/.venv/bin/python tools/seed_demo_data.py --no-base --skip-manifest --replay 1   # 타깃이 다시 카메라에 잡힘 → 알림
-    eval/.venv/bin/python tools/seed_demo_data.py --dataset dataset/S1 --no-base   # 카메라·장소·지도만 등록 (목격 업로드 없음)
+    eval/.venv/bin/python tools/seed_demo_data.py --dataset dataset/S1 --no-base   # 카메라·지도만 등록 (목격 업로드 없음)
 
 하는 일
   1. (--reset) `manage.py clear_sightings --edge-id demo-5578` (로컬 서버 전용, 이 edge_id 기록만 삭제)
-  2. manifest → 관리자 API: POST /api/cameras/bulk/, /api/places/bulk/, /api/map/ (map.png)
+  2. manifest → 관리자 API: POST /api/cameras/bulk/, /api/map/ (map.png)
      (서버에 이미 다른 카메라 좌표가 있으면 경고 후 확인. 평가 서버(S1)에서는 --skip-manifest)
   3. tracks.json의 등장 구간마다: 가운데 프레임에서 GT bbox로 크롭(세로 256px)·전체 프레임(가로 640px, bbox 표시)을 잘라
      GT 속성(+가끔 오류·unknown), common/sentence.py 문장, 가짜 임베딩으로 POST /api/sightings/ (edge1, edge_id=demo-5578)
@@ -134,7 +134,7 @@ def confirm_overwrite(admin, m, yes):
     if not diff:
         return
     log(f"경고: 서버 카메라 {', '.join(diff)} 의 좌표가 {m['scenario_id']} manifest 와 다릅니다. "
-        "계속하면 카메라·장소·지도를 이 manifest 로 덮어씁니다 (평가 서버라면 --skip-manifest).")
+        "계속하면 카메라·지도를 이 manifest 로 덮어씁니다 (평가 서버라면 --skip-manifest).")
     if yes:
         return
     if not sys.stdin.isatty() or input("덮어쓸까요? [y/N] ").strip().lower() != "y":
@@ -144,8 +144,6 @@ def confirm_overwrite(admin, m, yes):
 def load_manifest(admin, ds, m):
     cams = [{k: c[k] for k in ("id", "name", "x", "y", "yaw_deg", "fov_deg") if k in c} for c in m["cameras"]]
     log("카메라", admin.call("POST", "/api/cameras/bulk/", json={"cameras": cams}))
-    places = [{"name": p["name"], "x": p["x"], "y": p["y"]} for p in m.get("places", [])]
-    log("장소", admin.call("POST", "/api/places/bulk/", json={"places": places}))
     info = m.get("map")
     if info:
         img = ds / info.get("image", "map.png")
@@ -449,7 +447,7 @@ def main():
     ap.add_argument("--seed", type=int, default=7)
     ap.add_argument("--reset", action="store_true", help="manage.py clear_sightings --edge-id <id> (로컬 서버, 이 edge_id만)")
     ap.add_argument("--yes", action="store_true", help="서버 카메라 좌표가 달라도 묻지 않고 manifest 로 덮어씀")
-    ap.add_argument("--skip-manifest", action="store_true", help="카메라·장소·지도 등록 건너뜀")
+    ap.add_argument("--skip-manifest", action="store_true", help="카메라·지도 등록 건너뜀")
     ap.add_argument("--no-base", action="store_true", help="원본 시각 목격 업로드 건너뜀")
     ap.add_argument("--replay", type=int, default=0, help="반복 재생 1..N회차 목격을 바로 올림 (시각 +k·duration)")
     ap.add_argument("--replay-every", type=float, default=0, help="대기 중 SEC초마다 다음 회차를 올림")

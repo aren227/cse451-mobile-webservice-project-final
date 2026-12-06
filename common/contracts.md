@@ -94,7 +94,7 @@ dataset/<scenario_id>/
 }
 ```
 - 지도 변환: `px = (x - origin_x) * px_per_m`, `py = (origin_y - y) * px_per_m` (origin = 지도 좌상단의 월드 좌표)
-- `places`: 앱 수색 폼의 "마지막 목격 장소" 목록 (`/api/places/bulk/`로 등록). Unity가 함께 쓰는 `aliases`(옛 문자 파서용)는 아무도 읽지 않음
+- `places`: Unity가 적는 지명 목록(`aliases` 포함). **서버·앱·평가는 읽지 않음** (수색의 마지막 위치 입력과 장소 API 삭제). 목격 장소는 카메라 `name`·좌표
 - `fov_deg`는 세로 화각(Unity Camera.fieldOfView)
 
 ### 4.2 `gt/<cam>.jsonl` — 프레임마다 한 줄 (빈 프레임도 포함)
@@ -136,7 +136,7 @@ dataset/<scenario_id>/
 - 인증: `Authorization: Token <key>` (토큰 발급: `POST /api-token-auth/` `{"username","password"}` → `{"token"}`)
 - 역할: Django Group `device`(에지) / `searcher`(수색자) / 관리자(`is_staff`). 관리자는 모든 권한
 - 로컬 개발용 계정 생성: `python manage.py seed_demo` → `admin`, `edge1`(device), `searcher1`(searcher). 비밀번호는 환경변수 `DEMO_PASSWORD` (필수, 기본값 없음)
-- 목록 응답: DRF 페이지네이션 `{"count", "next", "previous", "results"}` (`page`, `page_size` ≤ 100). 카메라·장소처럼 작은 목록은 배열 그대로
+- 목록 응답: DRF 페이지네이션 `{"count", "next", "previous", "results"}` (`page`, `page_size` ≤ 100). 카메라처럼 작은 목록은 배열 그대로
 - 이미지 URL은 절대 URL
 - 에러: DRF 기본 형식 (`{"detail": "..."}` 또는 필드별 에러)
 - JSON 필드를 multipart로 보낼 때는 JSON 문자열로 보냄 (`attributes`, `bbox`, `yolo_items`)
@@ -216,8 +216,6 @@ dataset/<scenario_id>/
 | GET | `/api/vocab/` | 모두 | — | `attributes.json` 내용 그대로 |
 | GET | `/api/cameras/` | 로그인 | — | `[Camera]` |
 | POST | `/api/cameras/bulk/` | 관리자 | `{"cameras": [Camera]}` (id 기준 upsert) | `{"created": n, "updated": m}` |
-| GET | `/api/places/` | 로그인 | — | `[{"name","x","y"}]` |
-| POST | `/api/places/bulk/` | 관리자 | `{"places": [...]}` (name 기준 upsert) | `{"created","updated"}` |
 | GET | `/api/map/` | 로그인 | — | `{"image_url","origin_x","origin_y","px_per_m","width_px","height_px","cameras":[Camera]}` |
 | POST | `/api/map/` | 관리자 | multipart `image`, `origin_x`, `origin_y`, `px_per_m` | 위와 같음 |
 | POST | `/api/sightings/` | device | 5.4 참고 | 201 `Sighting` (같은 `edge_id`+`track_id`가 이미 있으면 200 + 갱신된 기록 — 재전송·긴 트랙 모두, 5.4 아래 참고) |

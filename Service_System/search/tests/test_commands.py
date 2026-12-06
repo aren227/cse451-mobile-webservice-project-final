@@ -123,4 +123,4 @@ class ClearSightingsTest(SearchTestCase):
         self.assertFalse(Sighting.objects.exists())
         self.assertFalse(SearchCase.objects.exists())
         self.assertFalse(Candidate.objects.exists())
-        self.assertEqual(Camera.objects.count(), 1)  # 카메라·장소·지도는 그대로
+        self.assertEqual(Camera.objects.count(), 1)  # 카메라·지도는 그대로

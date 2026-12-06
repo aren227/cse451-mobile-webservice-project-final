@@ -22,19 +22,6 @@ class Camera(models.Model):
         return f'{self.code} {self.name}'
 
 
-class Place(models.Model):
-    """장소 이름 → 좌표 (앱 수색 폼의 "마지막 목격 장소" 목록)"""
-    name = models.CharField(max_length=100, unique=True)
-    x = models.FloatField()
-    y = models.FloatField()
-
-    class Meta:
-        ordering = ['name']
-
-    def __str__(self):
-        return self.name
-
-
 class MapInfo(models.Model):
     """위에서 본 지도 이미지 + 좌표 변환값 (1개만 사용, 가장 최근 것)"""
     image = models.ImageField(upload_to='maps/')

@@ -61,14 +61,13 @@ tools/stream_feeds.sh stop                             # = tools/stop_feeds.sh
 ```bash
 eval/.venv/bin/python tools/seed_demo_data.py --server http://127.0.0.1:8010 --reset --serve-search-jobs   # dataset/FAKE → 로컬 서버(이 Mac은 8010)
 eval/.venv/bin/python tools/seed_demo_data.py --skip-manifest --no-base --replay 1   # 타깃 재등장 → 알림
-eval/.venv/bin/python tools/seed_demo_data.py --server http://127.0.0.1:8010 --dataset dataset/S1 --no-base   # 카메라·장소·지도만 등록
+eval/.venv/bin/python tools/seed_demo_data.py --server http://127.0.0.1:8010 --dataset dataset/S1 --no-base   # 카메라·지도만 등록
 ```
 
 - edge_id 기본 `demo-5578` — 실제 에지(`edge-5578`)와 **일부러 다름**. track_id = `demo-5578:<cam>:p<회차>-<n>` (계약 §5.4 형식, 데이터셋으로 정해져 다시 실행하면 서버가 같은 기록을 갱신 → 중복 없음)
-- `--no-base`만 주면 manifest의 카메라·장소·지도만 관리자 API로 등록하고 목격은 안 올림 (서버 `import_manifest` 명령 대신)
+- `--no-base`만 주면 manifest의 카메라·지도만 관리자 API로 등록하고 목격은 안 올림 (서버 `import_manifest` 명령 대신)
 - `--reset`: `manage.py clear_sightings --edge-id demo-5578` → **데모 기록만** 삭제 (수색은 안 지움). 로컬 실행이라 `DJANGO_DEBUG=1`을 자동으로 넣음
 - 서버 카메라 좌표가 manifest 와 다르면 경고 후 확인 (`--yes` 로 덮어쓰기, 평가 서버에서는 `--skip-manifest`)
 - 비밀번호: `--password` 또는 환경변수 `DEMO_PASSWORD`. Django 폴더는 `Service_System/`
 - 가짜 임베딩은 정답 인물 정보가 들어가 실제 CLIP 보다 쉬움 → 시연 확인용
 - `--serve-search-jobs`가 에지의 검색어 임베딩 역할이다. 이것(또는 실제 에지)이 꺼져 있으면 앱에서 만든 수색은 "임베딩 대기"로 남고 후보·알림이 없다 (서버는 속성만으로 대신 랭킹하지 않음). 켜면 기다리던 수색도 바로 처리
-- 장소는 manifest의 이름·좌표만 등록한다 (앱 수색 폼의 장소 목록, 별칭은 보내지 않음)

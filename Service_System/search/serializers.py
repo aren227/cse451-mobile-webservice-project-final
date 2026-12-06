@@ -55,7 +55,7 @@ def camera_json(cam, short=False):
     return d
 
 
-# ---------------------------------------------------------------- 카메라·장소
+# ---------------------------------------------------------------- 카메라
 
 class CameraSerializer(serializers.Serializer):
     """Camera 입출력 (id = code)"""
@@ -69,15 +69,6 @@ class CameraSerializer(serializers.Serializer):
 
     def to_representation(self, cam):
         return camera_json(cam)
-
-
-class PlaceSerializer(serializers.Serializer):
-    name = serializers.CharField(max_length=100)
-    x = serializers.FloatField()
-    y = serializers.FloatField()
-
-    def to_representation(self, p):
-        return {'name': p.name, 'x': p.x, 'y': p.y}
 
 
 # ---------------------------------------------------------------- 목격 기록

@@ -2,18 +2,13 @@ from django.contrib import admin
 from django.urls import reverse
 from django.utils.html import format_html
 
-from .models import Camera, CandidateSighting, Candidate, CaseAlert, MapInfo, Place, SearchCase, Sighting
+from .models import Camera, CandidateSighting, Candidate, CaseAlert, MapInfo, SearchCase, Sighting
 
 
 @admin.register(Camera)
 class CameraAdmin(admin.ModelAdmin):
     list_display = ('code', 'name', 'x', 'y', 'yaw_deg', 'fov_deg', 'active')
     list_editable = ('active',)
-
-
-@admin.register(Place)
-class PlaceAdmin(admin.ModelAdmin):
-    list_display = ('name', 'x', 'y')
 
 
 @admin.register(MapInfo)
