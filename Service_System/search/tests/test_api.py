@@ -431,7 +431,8 @@ class AlertTest(SearchTestCase):
         alerts = self.searcher_c.get('/api/alerts/', {'since_id': 0}).json()
         self.assertEqual(len(alerts), 1)
         a = alerts[0]
-        self.assertEqual(set(a), {'id', 'case_id', 'case_title', 'score', 'sighting', 'created_at', 'seen'})
+        self.assertEqual(set(a), {'id', 'case_id', 'candidate_id', 'case_title', 'score', 'sighting', 'created_at',
+                                  'seen'})
         self.assertEqual((a['case_id'], a['case_title'], a['seen']), (self.case['id'], '중앙공원 어르신 실종', False))
         self.assertEqual(a['sighting']['id'], s['id'])
         self.assertGreaterEqual(a['score'], 0.65)  # S >= ALERT_SCORE
@@ -439,6 +440,32 @@ class AlertTest(SearchTestCase):
         self.assertEqual(self.searcher_c.get('/api/alerts/', {'since_id': a['id']}).json(), [])
         r = self.searcher_c.post(f"/api/alerts/{a['id']}/seen/")
         self.assertTrue(r.json()['seen'])
+
+    def candidates(self):
+        return self.searcher_c.get(f"/api/cases/{self.case['id']}/").json()['candidates']
+
+    def test_new_sighting_joins_existing_candidate_or_becomes_new_person(self):
+        before = self.candidates()
+        top = before[0]
+        self.assertEqual(top['num_sightings'], 2)  # cam01의 타깃 2건
+        # 같은 사람(외형·속성 같음)이 60m 떨어진 cam02에 약 8분 뒤 → 1위 후보에 붙고, 알림도 그 후보를 가리킴
+        s = self.upload(cam='cam02', t=T0 + timedelta(seconds=600), attrs=TARGET_ATTRS, img=self.v.near(self.target))
+        after = self.candidates()
+        self.assertEqual((len(after), after[0]['id'], after[0]['num_sightings']), (len(before), top['id'], 3))
+        alert = self.searcher_c.get('/api/alerts/').json()[-1]
+        self.assertEqual((alert['sighting']['id'], alert['candidate_id']), (s['id'], top['id']))
+        # 옷차림·외형이 같아도 5km 떨어진 카메라에 몇 초 뒤 → 이동 불가능 → 새 후보(새 사람)로 목록에 추가
+        make_camera('camFar', 5000, 0)
+        far = self.upload(cam='camFar', t=T0 + timedelta(seconds=612), attrs=TARGET_ATTRS,
+                          img=self.v.near(self.target))
+        last = self.candidates()
+        self.assertEqual(len(last), len(before) + 1)
+        new = next(c for c in last if c['rep_sighting']['id'] == far['id'])
+        self.assertEqual(new['num_sightings'], 1)
+        self.assertEqual(self.searcher_c.get('/api/alerts/').json()[-1]['candidate_id'], new['id'])
+        # 순위는 점수순으로 다시 매김
+        self.assertEqual([c['rank'] for c in last], list(range(1, len(last) + 1)))
+        self.assertEqual([c['score'] for c in last], sorted((c['score'] for c in last), reverse=True))
 
     def test_alerts_only_for_my_active_cases(self):
         self.upload(cam='cam02', t=T0 + timedelta(seconds=600), attrs=TARGET_ATTRS,

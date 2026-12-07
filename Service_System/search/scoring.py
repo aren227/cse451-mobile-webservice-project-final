@@ -83,11 +83,20 @@ def combine(attr, img):
 
 # ---------------------------------------------------------------- 같은 사람 판정 (동선 묶기)
 
-def feasible(xy1, t1, xy2, t2):
-    """두 기록이 같은 사람일 수 있는지: 카메라 거리 <= V_MAX·V_SLACK·|Δt| + D_SLACK_M"""
+def feasible(a, b):
+    """두 기록이 같은 사람일 수 있는지. a, b = (카메라 id, x, y, 트랙 시작 초, 트랙 끝 초)
+
+    - 같은 카메라에서 시간이 겹치는 두 트랙 = 동시에 보인 두 사람 → 아님
+    - 그 밖: 카메라 거리 <= V_MAX·V_SLACK·(두 트랙 사이 빈 시간) + D_SLACK_M
+      (빈 시간 = 앞 트랙이 끝나고 다음 트랙이 시작할 때까지, 겹치면 0 → 가까운 카메라만 가능)
+    """
+    cam1, x1, y1, s1, e1 = a
+    cam2, x2, y2, s2, e2 = b
+    gap = max(0.0, s2 - e1, s1 - e2)
+    if cam1 == cam2:
+        return gap > 0
     c = conf()
-    d = float(np.hypot(xy1[0] - xy2[0], xy1[1] - xy2[1]))
-    return d <= c['V_MAX'] * c['V_SLACK'] * abs(t1 - t2) + c['D_SLACK_M']
+    return float(np.hypot(x1 - x2, y1 - y2)) <= c['V_MAX'] * c['V_SLACK'] * gap + c['D_SLACK_M']
 
 
 def mean_cos(i, group, emb):
@@ -102,25 +111,25 @@ def attr_agree(a, b):
     return attr_score(a, b)[0] or 0.0
 
 
-def same_person(i, group, emb, xy, t, attrs):
+def same_person(i, group, emb, where, attrs):
     """같은 사람 규칙: 묶음 평균 외형과 코사인 >= SAME_PERSON_COS, 그리고 묶음의 모든 기록과
     속성 일치도 >= SAME_PERSON_ATTR · 이동 가능
 
     사진만으로는 같은 옷을 입은 다른 사람이 섞인다 (S1 측정: 후보 하나에 최대 11명) → VLM 속성으로 한 번 더 거름.
     emb: (n, d) L2 정규화 이미지 임베딩. 비교할 수 없는 기록(모델·차원이 다름)은 0벡터라 어디에도 안 들어감
-    xy: 카메라 좌표 목록, t: t_best 초 목록, attrs: 기록별 attributes
+    where: 기록별 (카메라 id, x, y, 트랙 시작 초, 트랙 끝 초), attrs: 기록별 attributes
     """
     c = conf()
     return (mean_cos(i, group, emb) >= c['SAME_PERSON_COS']
             and all(attr_agree(attrs[i], attrs[j]) >= c['SAME_PERSON_ATTR']
-                    and feasible(xy[i], t[i], xy[j], t[j]) for j in group))
+                    and feasible(where[i], where[j]) for j in group))
 
 
-def group_greedy(emb, xy, t, attrs):
+def group_greedy(emb, where, attrs):
     """입력 순서(S 높은 순)대로: 같은 사람 규칙을 통과하는 첫 묶음에 넣고, 없으면 새 묶음 → 묶음별 인덱스 목록"""
     groups = []
     for i in range(len(emb)):
-        g = next((g for g in groups if same_person(i, g, emb, xy, t, attrs)), None)
+        g = next((g for g in groups if same_person(i, g, emb, where, attrs)), None)
         if g is None:
             groups.append([i])
         else:

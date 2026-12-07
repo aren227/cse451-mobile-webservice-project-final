@@ -41,14 +41,17 @@ class AttrScoreTest(SimpleTestCase):
 
 
 class SamePersonTest(SimpleTestCase):
-    """같은 사람 규칙 (동선 묶기): 묶음 평균 외형과 코사인 >= 0.85, 모든 기록과 속성 일치도 >= 0.9 · 이동 가능"""
+    """같은 사람 규칙 (동선 묶기): 묶음 평균 외형과 코사인 >= 0.85, 모든 기록과 속성 일치도 >= 0.95 · 이동 가능"""
 
     def setUp(self):
         self.v = Vec(1)
 
     def group(self, e, xy=None, t=None, attrs=None):
+        """기록마다 다른 카메라(같은 카메라 규칙이 안 걸리게), 트랙은 t초 한 순간"""
         n = len(e)
-        return scoring.group_greedy(np.stack(e), xy or [(0, 0)] * n, t or [0] * n, attrs or [TARGET_ATTRS] * n)
+        xy, t = xy or [(0, 0)] * n, t or [0] * n
+        where = [(f'c{i}', xy[i][0], xy[i][1], t[i], t[i]) for i in range(n)]
+        return scoring.group_greedy(np.stack(e), where, attrs or [TARGET_ATTRS] * n)
 
     def test_similar_appearance_merged_different_not(self):
         a, b = self.v.rand(), self.v.rand()
@@ -64,10 +67,10 @@ class SamePersonTest(SimpleTestCase):
         self.assertEqual(groups, [[0, 2], [1, 3]])
 
     def test_same_appearance_different_attributes_split(self):
-        # 사진은 거의 같아도(같은 옷의 다른 사람) VLM 속성이 다르면 따로: 상의 색이 다른 기록은 일치도 < 0.9
+        # 사진은 거의 같아도(같은 옷의 다른 사람) VLM 속성이 다르면 따로: 상의 색이 다른 기록은 일치도 < 0.95
         a = self.v.rand()
         other = {**TARGET_ATTRS, 'top_color': 'brown', 'age_group': 'adult'}
-        self.assertLess(scoring.attr_agree(TARGET_ATTRS, other), 0.9)
+        self.assertLess(scoring.attr_agree(TARGET_ATTRS, other), 0.95)
         self.assertEqual(self.group([self.v.near(a) for _ in range(3)], attrs=[TARGET_ATTRS, other, TARGET_ATTRS]),
                          [[0, 2], [1]])
         # 속성이 전부 unknown인 기록은 비교할 근거가 없어 묶이지 않음
@@ -88,10 +91,29 @@ class SamePersonTest(SimpleTestCase):
         a = self.v.rand()
         self.assertEqual(self.group([self.v.near(a), np.zeros(DIM), self.v.near(a)]), [[0, 2], [1]])
 
+    def test_only_cane_differs_is_another_person(self):
+        # S1의 P01(지팡이)과 P03(같은 옷, 지팡이 없음): 일치도 1 − 0.07 = 0.93 < 0.95 → 따로 (0.9였을 때는 섞였음)
+        a = self.v.rand()
+        no_cane = {**TARGET_ATTRS, 'carry': 'none'}
+        self.assertAlmostEqual(scoring.attr_agree({**TARGET_ATTRS, 'carry': 'cane'}, no_cane), 0.93, places=2)
+        self.assertEqual(self.group([self.v.near(a) for _ in range(3)],
+                                    attrs=[{**TARGET_ATTRS, 'carry': 'cane'}, no_cane, {**TARGET_ATTRS, 'carry': 'cane'}]),
+                         [[0, 2], [1]])
+
     def test_feasible_speed_limit(self):
-        # V_MAX 1.5 × 1.3 = 1.95 m/s, 여유 15m: 100초면 210m까지
-        self.assertTrue(scoring.feasible((0, 0), 0, (200, 0), 100))
-        self.assertFalse(scoring.feasible((0, 0), 0, (250, 0), 100))
+        # V_MAX 1.5 × 1.3 = 1.95 m/s, 여유 15m: 트랙 사이 빈 시간 100초면 210m까지
+        self.assertTrue(scoring.feasible(('a', 0, 0, 0, 0), ('b', 200, 0, 100, 100)))
+        self.assertFalse(scoring.feasible(('a', 0, 0, 0, 0), ('b', 250, 0, 100, 100)))
+        # 빈 시간은 앞 트랙 끝 ~ 다음 트랙 시작: 0~90초 트랙 뒤 100초에 200m면 10초에 200m → 불가능
+        self.assertFalse(scoring.feasible(('a', 0, 0, 0, 90), ('b', 200, 0, 100, 120)))
+        # 시간이 겹치면 빈 시간 0 → 여유 15m 안의 카메라만
+        self.assertTrue(scoring.feasible(('a', 0, 0, 0, 10), ('b', 10, 0, 5, 20)))
+        self.assertFalse(scoring.feasible(('a', 0, 0, 0, 10), ('b', 40, 0, 5, 20)))
+
+    def test_same_camera_overlapping_tracks_are_two_people(self):
+        # 같은 카메라에 동시에 보인 두 트랙 = 두 사람. 시간이 안 겹치면(다시 들어옴) 같은 사람일 수 있음
+        self.assertFalse(scoring.feasible(('cam01', 0, 0, 0, 10), ('cam01', 0, 0, 5, 15)))
+        self.assertTrue(scoring.feasible(('cam01', 0, 0, 0, 10), ('cam01', 0, 0, 12, 20)))
 
 
 class RankingApiTest(SearchTestCase):

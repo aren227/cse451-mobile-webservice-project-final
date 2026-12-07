@@ -1,4 +1,4 @@
-"""수색 랭킹·발견 처리·새 목격 알림 (요청 처리 중에 바로 계산, 백그라운드 워커 없음)
+"""수색 랭킹·새 목격의 후보 배정·알림·발견 처리 (요청 처리 중에 바로 계산, 백그라운드 워커 없음)
 
 검색어 임베딩(에지가 계산)이 있어야 랭킹·알림을 한다. 에지가 꺼져 있으면 수색은 "임베딩 대기"로 남는다.
 """
@@ -65,20 +65,22 @@ def main_model(rows):
 
 
 def person_arrays(rows, model, dim):
-    """scoring.same_person 입력: 이미지 임베딩 행렬(모델·차원이 다르면 0벡터 = 비교 불가), 카메라 좌표, t_best 초, 속성"""
+    """scoring.same_person 입력: 이미지 임베딩 행렬(모델·차원이 다르면 0벡터 = 비교 불가),
+    기록별 (카메라 id, x, y, 트랙 시작 초, 트랙 끝 초), 속성"""
     emb = np.zeros((len(rows), dim), dtype=np.float32)
     for i, s in enumerate(rows):
         if s.emb_model == model and s.emb_dim == dim:
             emb[i] = from_bytes(s.emb_image)
-    xy = [(s.camera.x, s.camera.y) for s in rows]
-    t = [s.t_best.timestamp() for s in rows]
-    return emb, xy, t, [s.attributes for s in rows]
+    where = [(s.camera_id, s.camera.x, s.camera.y, s.t_start.timestamp(), s.t_end.timestamp()) for s in rows]
+    return emb, where, [s.attributes for s in rows]
 
 
 # ---------------------------------------------------------------- 랭킹
 
 def rank_case(case):
-    """후보 범위 → 기록별 점수 S → S 순서로 같은 사람 묶기 → 최고 S >= MIN_SCORE인 묶음 상위 TOP_N개 저장
+    """후보 범위 → 기록별 점수 S → S 순서로 같은 사람 묶기 → 최고 S >= MIN_SCORE인 묶음을 전부 후보로 저장 (점수순)
+
+    수색을 만들 때(검색어 임베딩 도착)와 "다시 검색" 때 처음부터 다시 묶음. 그 뒤 새 기록은 add_to_candidates가 이어 붙임.
 
     검색어 임베딩이 있어야 함 (없으면 부르지 않음). 저장한 후보 수 반환.
     """
@@ -91,7 +93,7 @@ def rank_case(case):
     rows = sorted(rows, key=lambda s: (-s.score, s.id))[:c['GROUP_POOL']]
     groups = [[rows[i] for i in g] for g in scoring.group_greedy(*person_arrays(rows, *main_model(rows)))]
     # 묶음은 첫 기록(= 묶음 최고 S) 순서로 생기므로 이미 점수순. 최고 S가 MIN_SCORE 미만이면 후보 아님 (다 빠지면 "유사 후보 없음")
-    groups = [g for g in groups if g[0].score >= c['MIN_SCORE']][:c['TOP_N']]
+    groups = [g for g in groups if g[0].score >= c['MIN_SCORE']]
 
     with transaction.atomic():
         case.candidates.all().delete()
@@ -133,31 +135,86 @@ def confirm_candidate(cand):
         end_case(cand.case, 'found')
 
 
-# ---------------------------------------------------------------- 새 목격 알림
+# ---------------------------------------------------------------- 새 목격 → 후보 배정·알림
 
-def alert_score(case, s):
-    """후보 범위 안이고 그 기록의 S(랭킹과 같은 점수) >= ALERT_SCORE면 S, 아니면 None"""
-    if not in_time(case, s):
-        return None
-    score = score_one(case, s, from_bytes(case.query_emb))[0]
-    return score if score >= conf()['ALERT_SCORE'] else None
+def set_best(cand, s, score, attr, img, matched):
+    """후보의 대표 기록·점수를 이 기록으로 (후보 점수 = 묶음 최고 S)"""
+    cand.score, cand.attr_score, cand.emb_score = round(score, 4), round(attr or 0.0, 4), round(img, 4)
+    cand.matched_attrs, cand.rep_sighting = matched, s
 
 
-def check_alerts(s):
-    """목격 기록이 올라올 때마다 진행 중이고 검색어 임베딩이 있는 수색과 비교 → CaseAlert 생성"""
+def renumber(case):
+    """후보 순위를 점수순으로 다시 매김"""
+    cands = list(case.candidates.order_by('-score', 'id'))
+    for r, cand in enumerate(cands, start=1):
+        cand.rank = r
+    Candidate.objects.bulk_update(cands, ['rank'])
+
+
+def add_to_candidates(case, s, score, attr, img, matched):
+    """새 기록을 이 수색의 후보에 넣음: 점수 높은 후보부터 같은 사람 규칙(랭킹 때와 같음)으로 붙여 보고,
+    붙을 후보가 없으면 새 후보(새 사람). 순위를 다시 매기고 기록이 들어간 후보를 반환"""
+    cands = list(case.candidates.prefetch_related('links__sighting__camera').order_by('rank'))
+    target = None
+    for cand in cands:
+        group = [link.sighting for link in cand.links.all()]
+        if any(g.pk == s.pk for g in group):  # 이미 들어 있음 (긴 트랙 재전송)
+            target = cand
+            break
+        rows = group + [s]
+        if scoring.same_person(len(group), list(range(len(group))), *person_arrays(rows, *main_model(rows))):
+            CandidateSighting.objects.create(candidate=cand, sighting=s)
+            target = cand
+            break
+    if target is None:
+        target = Candidate(case=case, rank=len(cands) + 1)
+        set_best(target, s, score, attr, img, matched)
+        target.save()
+        CandidateSighting.objects.create(candidate=target, sighting=s)
+    elif round(score, 4) > target.score:
+        set_best(target, s, score, attr, img, matched)
+        target.save(update_fields=['score', 'attr_score', 'emb_score', 'matched_attrs', 'rep_sighting'])
+    renumber(case)
+    return target
+
+
+def on_new_sighting(s):
+    """목격 기록이 올라올 때마다(새 기록·긴 트랙 갱신) 진행 중이고 검색어 임베딩이 있는 수색마다:
+    후보 범위 안이고 S >= MIN_SCORE면 후보에 배정, S >= ALERT_SCORE면 알림 → 새로 만든 알림 목록 반환
+
+    알림이 온 기록은 항상 후보 목록에 있다 (ALERT_SCORE >= MIN_SCORE).
+    """
+    c = conf()
     created = []
     for case in SearchCase.objects.filter(status='active', emb_status='ready'):
         try:
-            score = alert_score(case, s)
-        except Exception:  # 알림 계산 실패가 업로드를 막지 않도록
-            log.exception('alert check failed: case=%s sighting=%s', case.pk, s.pk)
-            continue
-        if score is None:
-            continue
-        alert, new = CaseAlert.objects.get_or_create(case=case, sighting=s, defaults={'score': round(score, 4)})
-        if new:
-            created.append(alert)
+            if not in_time(case, s):
+                continue
+            score, attr, img, matched = score_one(case, s, from_bytes(case.query_emb))
+            if score < c['MIN_SCORE']:
+                continue
+            with transaction.atomic():
+                add_to_candidates(case, s, score, attr, img, matched)
+                if score >= c['ALERT_SCORE']:
+                    alert, new = CaseAlert.objects.get_or_create(case=case, sighting=s,
+                                                                 defaults={'score': round(score, 4)})
+                    if new:
+                        created.append(alert)
+        except Exception:  # 수색 하나의 계산 실패가 업로드를 막지 않도록
+            log.exception('candidate/alert update failed: case=%s sighting=%s', case.pk, s.pk)
     return created
+
+
+def alert_candidates(alerts):
+    """알림마다 그 기록이 들어간 후보 id ({알림 id: 후보 id}, 다시 검색으로 빠졌으면 없음)"""
+    keys = {(a.case_id, a.sighting_id): a.pk for a in alerts}
+    links = CandidateSighting.objects.filter(candidate__case_id__in={a.case_id for a in alerts},
+                                             sighting_id__in={a.sighting_id for a in alerts})
+    out = {}
+    for case_id, sighting_id, cand_id in links.values_list('candidate__case_id', 'sighting_id', 'candidate_id'):
+        if (case_id, sighting_id) in keys:
+            out[keys[(case_id, sighting_id)]] = cand_id
+    return out
 
 
 # ---------------------------------------------------------------- 긴 트랙 재전송 (upsert)

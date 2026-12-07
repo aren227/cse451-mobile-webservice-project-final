@@ -199,9 +199,9 @@ class SightingListView(generics.ListAPIView):
         if track is not None:
             # 긴 트랙: 같은 track_id 재전송 → 기존 기록 갱신 (id 유지)
             services.upsert_track(track, d)
-            services.check_alerts(track)  # 같은 (수색, 기록) 알림은 get_or_create로 한 번만
+            services.on_new_sighting(track)  # 이미 후보에 있으면 점수만 갱신, 같은 (수색, 기록) 알림은 한 번만
             return Response(sighting_json(track, request), status=status.HTTP_200_OK)
-        services.check_alerts(s)
+        services.on_new_sighting(s)
         return Response(sighting_json(s, request), status=status.HTTP_201_CREATED)
 
 
@@ -358,7 +358,8 @@ class AlertListView(APIView):
                 return Response({'since_id': ['정수가 필요합니다.']}, status=status.HTTP_400_BAD_REQUEST)
         # 너무 많으면 최근 LIMIT개만 (id 오름차순 유지)
         alerts = list(qs.order_by('-id')[:self.LIMIT])[::-1]
-        return Response([alert_json(a, request) for a in alerts])
+        cand = services.alert_candidates(alerts)
+        return Response([alert_json(a, request, cand.get(a.pk)) for a in alerts])
 
 
 class AlertSeenView(APIView):
@@ -368,4 +369,4 @@ class AlertSeenView(APIView):
         alert = get_object_or_404(my_alerts(request.user), pk=pk)
         alert.seen = True
         alert.save(update_fields=['seen'])
-        return Response(alert_json(alert, request))
+        return Response(alert_json(alert, request, services.alert_candidates([alert]).get(alert.pk)))

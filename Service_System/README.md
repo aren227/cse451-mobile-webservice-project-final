@@ -80,7 +80,7 @@ cp ../common/attributes.json ../common/sentence.py search/vocab/
 |---|---|
 | `search/models.py` | Camera, MapInfo, Sighting, SearchCase, Candidate(+CandidateSighting), CaseAlert |
 | `search/views.py`, `api_urls.py` | `/api/` 엔드포인트 (contracts §5.3) |
-| `search/services.py` | 후보 범위(시간 조건), 기록별 점수(`score_one`), 랭킹, 검색어 임베딩 받기, 수색 끝내기(`end_case`·"이 사람 맞음"), 새 목격 알림, 트랙 upsert |
+| `search/services.py` | 후보 범위(시간 조건), 기록별 점수(`score_one`), 랭킹, 검색어 임베딩 받기, 수색 끝내기(`end_case`·"이 사람 맞음"), 새 목격의 후보 배정·알림(`on_new_sighting`), 트랙 upsert |
 | `search/scoring.py` | 속성 점수, 외형 점수(고정 구간), S 합치기, 같은 사람 규칙(평균 외형 코사인 + 이동 가능)과 탐욕 묶기 (numpy) |
 | `search/vocab/` | `common/attributes.json`, `common/sentence.py` 복사본 |
 | `search/management/commands/` | `seed_demo`, `purge_sightings`, `clear_sightings` |
@@ -104,15 +104,19 @@ cp ../common/attributes.json ../common/sentence.py search/vocab/
 | `ATTR_WEIGHTS` | None | None이면 attributes.json `score_weights` |
 | `COS_LO`, `COS_HI` | 0.15 / 0.35 (잠정) | 외형 = clip((cos(검색어, 크롭 이미지) − 0.15) / 0.2, 0, 1). 실제 CLIP 텍스트→이미지 코사인은 0.2~0.35 |
 | `MIN_SCORE` | 0.4 (잠정) | 후보 최소 점수: 묶음 최고 S가 이보다 낮으면 후보 아님. 다 빠지면 빈 목록 = "유사 후보 없음" |
-| `ALERT_SCORE` | 0.65 (잠정) | 새 목격 알림: 그 기록의 S (랭킹과 같은 점수, 진행 중이고 임베딩이 있는 수색만) |
+| `ALERT_SCORE` | 0.65 (잠정) | 새 목격 알림: 그 기록의 S (랭킹과 같은 점수, 진행 중이고 임베딩이 있는 수색만). `MIN_SCORE` 이상이라 알림 온 기록은 항상 후보 목록에 있음 |
 | `SAME_PERSON_COS` | 0.85 (잠정) | 같은 사람 규칙: 묶음 평균 이미지 임베딩과의 코사인 (동선 묶기) |
-| `SAME_PERSON_ATTR` | 0.9 | 같은 사람 규칙: 묶음의 모든 기록과 VLM 속성 일치도 (사진만으로는 같은 옷의 다른 사람이 섞임) |
+| `SAME_PERSON_ATTR` | 0.95 | 같은 사람 규칙: 묶음의 모든 기록과 VLM 속성 일치도 (사진만으로는 같은 옷의 다른 사람이 섞임, 0.9면 지팡이만 다른 사람이 섞임) |
 | `TIME_MARGIN_MIN` | 30 | 후보 범위: t_best ≥ 실종 시각 − 30분 (실종 시각이 없으면 모든 기록) |
-| `V_MAX`, `V_SLACK`, `D_SLACK_M` | 1.5 / 1.3 / 15 | 같은 사람 묶기의 이동 가능 조건: 거리 ≤ V_MAX·V_SLACK·\|Δt\| + D_SLACK_M |
-| `GROUP_POOL`, `TOP_N` | 200 / 5 | 묶기 대상(S 상위 기록 수), 후보 수 |
+| `V_MAX`, `V_SLACK`, `D_SLACK_M` | 1.5 / 1.3 / 15 | 같은 사람 묶기의 이동 가능 조건: 거리 ≤ V_MAX·V_SLACK·(두 트랙 사이 빈 시간) + D_SLACK_M. 같은 카메라에서 시간이 겹치는 두 트랙은 다른 사람 |
+| `GROUP_POOL` | 200 | 묶기 대상(S 상위 기록 수). 후보 수 상한은 없음 (최고 S ≥ `MIN_SCORE`인 묶음 전부) |
 
 후보 범위는 시간 조건만 쓴다. 마지막 위치·수색 반경은 없다 (Unity 가상 도시는 카메라끼리 약 106m 안이라 위치 조건이
 평가 S1~S3에서 아무 기록도 거르지 못했다). 옛 앱이 `last_x`·`last_y`·`radius_m`을 보내도 무시한다.
+
+새 목격 기록이 올라오면(`on_new_sighting`) 진행 중인 수색마다 S ≥ `MIN_SCORE`인 기록을 후보에 이어 붙인다: 점수 높은 후보부터
+같은 사람 규칙으로 붙여 보고, 붙을 후보가 없으면 새 후보(새 사람). 후보 목록은 수색을 만들 때 멈춰 있지 않고 계속 자란다.
+"다시 검색"은 처음부터 다시 묶는다.
 
 외형 점수는 고정 구간이라 S가 절대값이다 (수색 안 다른 기록과 상관없음) → 후보(`MIN_SCORE`)와 알림(`ALERT_SCORE`)을 같은 S로 판단.
 `MIN_SCORE` 0.4: 속성만 다 맞고 외형이 안 닮으면 S = 0.55라 후보로는 남고, 속성 일부(0.47)만 맞고 외형도 안 닮으면(S ≈ 0.26) 뺀다.

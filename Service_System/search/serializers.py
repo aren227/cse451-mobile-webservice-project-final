@@ -271,10 +271,11 @@ def route_json(cand, links, request):
     }
 
 
-def alert_json(alert, request):
+def alert_json(alert, request, candidate_id=None):
     return {
         'id': alert.pk,
         'case_id': alert.case_id,
+        'candidate_id': candidate_id,  # 이 기록이 들어간 후보 (앱은 알림을 누르면 그 인물 화면을 엶)
         'case_title': alert.case.title,
         'score': alert.score,
         'sighting': sighting_json(alert.sighting, request),

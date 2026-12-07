@@ -234,14 +234,17 @@ dataset/<scenario_id>/
 | POST | `/api/alerts/{id}/seen/` | searcher | — | `Alert` |
 | (기존) | `/api_root/Post/` | — | 중간 프로젝트 API | 호환 유지 |
 
-`Alert`: `{"id": 5, "case_id": 7, "case_title": "...", "score": 0.80, "sighting": Sighting, "created_at": "...", "seen": false}`
+`Alert`: `{"id": 5, "case_id": 7, "candidate_id": 31, "case_title": "...", "score": 0.80, "sighting": Sighting, "created_at": "...", "seen": false}` (`candidate_id` = 그 기록이 들어간 후보, "다시 검색"으로 빠졌으면 `null`)
 
 - 응답 세부 규칙
   - 수색(Case)·후보·알림은 **만든 사람과 관리자만** 조회·수정(rerank, close, confirm) 가능. 다른 searcher의 수색은 목록에 안 보이고 접근 시 404
   - 점수: 목격 기록마다 `S = W_ATTR·속성 + W_IMG·외형` (0~1 절대값, 값은 서버 `settings.SEARCH_CONFIG`). 외형 = cos(검색어, 크롭 이미지)를 고정 구간 `[COS_LO, COS_HI]`로 0~1로 바꾼 값(밖은 자름). 검색어에 지정한 속성이 하나도 없으면 S = 외형
   - Candidate: `score` = 묶음 최고 S, `attr_score`·`emb_score` = 그 기록의 속성·외형 점수
   - 후보 최소 점수: 묶음 최고 S가 `MIN_SCORE` 미만이면 후보에서 뺀다. `emb_status`가 `ready`인데 `candidates`가 빈 배열이면 = **"유사 후보 없음"** (앱은 그렇게 표시). `pending`이면 아직 랭킹 전("임베딩 대기")
-  - 새 목격 알림: 진행 중이고 검색어 임베딩이 있는(`ready`) 수색만. 후보 범위 안이고 그 기록의 S(랭킹과 같은 점수) ≥ `ALERT_SCORE`. Alert `score` = S. 끝난 수색에는 새 알림이 생기지 않고 목록에도 안 나옴
+  - 후보 수 상한은 없다: 최고 S ≥ `MIN_SCORE`인 묶음을 전부 점수순(`rank`)으로 준다
+  - 새 목격 → 후보 배정: 진행 중이고 검색어 임베딩이 있는(`ready`) 수색마다, 후보 범위 안이고 S ≥ `MIN_SCORE`면 점수 높은 후보부터 같은 사람 규칙(랭킹과 같음)으로 붙여 보고, 붙을 후보가 없으면 새 후보를 만든다. 순위는 점수순으로 다시 매긴다. "다시 검색"(rerank)은 처음부터 다시 묶는다
+  - 새 목격 알림: 위 배정과 함께, 그 기록의 S ≥ `ALERT_SCORE`면 알림. Alert `score` = S. `ALERT_SCORE` ≥ `MIN_SCORE`라 알림이 온 기록은 항상 후보 목록에 있다. 끝난 수색에는 새 알림이 생기지 않고 목록에도 안 나옴
+  - 같은 사람 규칙(묶기·배정 공통): 묶음 평균 사진과 코사인 ≥ `SAME_PERSON_COS`, 묶음의 모든 기록과 VLM 속성 일치도 ≥ `SAME_PERSON_ATTR`, 모든 기록과 이동 가능(같은 카메라에서 시간이 겹치는 두 트랙은 다른 사람, 다른 카메라는 거리 ≤ `V_MAX`·`V_SLACK`·두 트랙 사이 빈 시간 + `D_SLACK_M`)
   - `GET /api/me/`: 그룹이 없는 로그인 사용자는 `role: null`
   - `GET /api/map/`: 지도가 아직 없으면 404
   - `POST /api/cases/`: `query_attrs`만 필수(`title`은 선택). 정의 안 된 필드(옛 앱의 `last_x`·`last_y`·`radius_m` 등)는 무시
@@ -281,7 +284,7 @@ dataset/<scenario_id>/
 - 에지는 트랙이 `max_track_sec`(20초)을 넘으면 중간에 한 번 보내고, 트랙 종료 때 품질이 10% 이상 좋아졌으면 같은 `track_id`로 다시 보낸다.
 - 서버는 `(edge_id, track_id)`가 이미 있으면 새 기록을 만들지 않고 갱신: `t_start`=min, `t_end`=max. 새 `quality`가 더 높으면 베스트샷 관련 필드(`t_best`, `frame_idx`, `bbox`, `attributes`, `description_ko`, `sentence_en`, `yolo_items`, `quality`, 이미지 임베딩, 이미지 2장)를 교체(옛 이미지 파일 삭제). 응답 200 + 갱신된 `Sighting`(id 유지).
 - 네트워크 재전송(응답을 못 받고 다시 보냄)도 같은 `track_id`라 같은 규칙으로 처리 → 중복 기록이 생기지 않음.
-- 갱신 후 진행 중 수색과 다시 매칭하되, 같은 (수색, 목격 기록) 알림은 한 번만.
+- 갱신 후 진행 중 수색과 다시 매칭(이미 후보에 있으면 그 후보의 점수만 갱신)하되, 같은 (수색, 목격 기록) 알림은 한 번만.
 - 결과: 한 트랙 = 서버 목격 기록 1개 (평가 중복률, 앱 타임라인 모두 깔끔)
 
 **속성 출처**: `bag`, `carry`는 VLM이 `unknown`이라고 하면 에지가 그 사람과 겹친 YOLO 물체(`yolo_items`)로 채울 수 있다 (backpack→backpack, handbag→handbag, suitcase→suitcase, umbrella→carry umbrella).
