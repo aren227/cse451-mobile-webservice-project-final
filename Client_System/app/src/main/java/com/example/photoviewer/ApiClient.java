@@ -319,11 +319,6 @@ final class ApiClient {
         return Models.SearchCase.from(post(c, "/api/cases/", body));
     }
 
-    /** POST /api/cases/{id}/rerank/ (그 사이 들어온 목격까지 다시 순위) */
-    static Models.SearchCase rerank(Context c, int caseId) throws IOException, JSONException {
-        return Models.SearchCase.from(post(c, "/api/cases/" + caseId + "/rerank/", null));
-    }
-
     /** POST /api/cases/{id}/close/ (찾지 못하고 종료) */
     static Models.SearchCase closeCase(Context c, int caseId) throws IOException, JSONException {
         return Models.SearchCase.from(post(c, "/api/cases/" + caseId + "/close/", null));

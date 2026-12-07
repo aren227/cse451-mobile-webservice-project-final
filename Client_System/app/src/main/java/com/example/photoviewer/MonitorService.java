@@ -163,13 +163,10 @@ public class MonitorService extends Service {
                 + " · 점수 " + Ui.pct(a.score);
         // 누르면: 그 기록이 들어간 인물 화면 / 뒤로 가기는 후보 목록 → 수색 목록
         Intent list = new Intent(this, CandidatesActivity.class).putExtra(CandidatesActivity.EXTRA_CASE_ID, caseId);
-        TaskStackBuilder stack = TaskStackBuilder.create(this);
-        if (a.candidateId == null) {
-            stack.addNextIntentWithParentStack(CandidatesActivity.alertIntent(this, a));
-        } else {
-            stack.addNextIntentWithParentStack(list).addNextIntent(CandidatesActivity.alertIntent(this, a));
-        }
-        PendingIntent pi = stack.getPendingIntent(alertId, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        PendingIntent pi = TaskStackBuilder.create(this)
+                .addNextIntentWithParentStack(list)
+                .addNextIntent(CandidatesActivity.alertIntent(this, a))
+                .getPendingIntent(alertId, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         NotificationCompat.Builder b = new NotificationCompat.Builder(this, CHANNEL_ALERT)
                 .setSmallIcon(android.R.drawable.ic_dialog_alert)
                 .setContentTitle("새 목격: " + a.caseTitle)

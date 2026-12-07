@@ -24,7 +24,7 @@ import com.google.android.material.chip.ChipGroup;
 import java.util.ArrayList;
 import java.util.List;
 
-/** 3. 후보 목록: 크롭 사진, 유사도 %, 속성 칩, 마지막 목격 카메라·시각. 다시 검색(rerank). 끝난 수색은 읽기만 */
+/** 3. 후보 목록: 크롭 사진, 유사도 %, 속성 칩, 마지막 목격 카메라·시각. 새 목격은 서버가 후보에 이어 붙임(10초마다 다시 읽음). 끝난 수색은 읽기만 */
 public class CandidatesActivity extends BaseActivity {
     static final String EXTRA_CASE_ID = "case_id";
     static final String EXTRA_ALERT_ID = "alert_id";  // 알림을 눌러 열었을 때
@@ -71,12 +71,12 @@ public class CandidatesActivity extends BaseActivity {
         }
     }
 
-    /** 알림을 눌렀을 때 열 화면: 그 기록이 들어간 후보(인물 상세), 후보가 없으면("다시 검색"으로 빠짐) 후보 목록 */
+    /** 알림을 눌렀을 때 열 화면: 그 기록이 들어간 후보(인물 상세). 알림 = 후보에 새로 붙은 기록이라 후보는 항상 있음 */
     static Intent alertIntent(Context c, Models.Alert a) {
-        Intent i = a.candidateId == null
-                ? new Intent(c, CandidatesActivity.class)
-                : new Intent(c, PersonDetailActivity.class).putExtra(PersonDetailActivity.EXTRA_CANDIDATE_ID, a.candidateId);
-        return i.putExtra(EXTRA_CASE_ID, a.caseId).putExtra(EXTRA_ALERT_ID, a.id);
+        return new Intent(c, PersonDetailActivity.class)
+                .putExtra(EXTRA_CASE_ID, a.caseId)
+                .putExtra(PersonDetailActivity.EXTRA_CANDIDATE_ID, a.candidateId)
+                .putExtra(EXTRA_ALERT_ID, a.id);
     }
 
     /** POST /api/alerts/{id}/seen/ (실패해도 화면에는 영향 없음) */
@@ -142,7 +142,7 @@ public class CandidatesActivity extends BaseActivity {
             textStatus.setText(!ready ? (active ? "검색어 임베딩 대기 중… (에지가 켜져 있어야 후보가 나옵니다)"
                     : "검색 결과가 나오기 전에 끝난 수색입니다")
                     : "유사 후보 없음\n찾는 사람: " + Vocab.describe(c.queryAttrs)
-                    + "\n시간 범위 안에서 기준 점수를 넘는 목격이 없습니다. 잠시 후 다시 검색하세요.");
+                    + "\n시간 범위 안에서 기준 점수를 넘는 목격이 없습니다. 새 목격이 기준을 넘으면 여기에 추가됩니다.");
         } else {
             textStatus.setVisibility(View.GONE);
         }
@@ -167,9 +167,8 @@ public class CandidatesActivity extends BaseActivity {
 
     @Override
     public boolean onPrepareOptionsMenu(Menu menu) {
-        // 끝난 수색은 읽기만. 다시 검색은 임베딩을 받은 뒤에만 (없으면 서버가 400)
+        // 끝난 수색은 읽기만
         boolean active = searchCase != null && "active".equals(searchCase.status);
-        menu.findItem(R.id.action_rerank).setVisible(active && "ready".equals(searchCase.embStatus));
         menu.findItem(R.id.action_close).setVisible(active);
         return super.onPrepareOptionsMenu(menu);
     }
@@ -177,9 +176,7 @@ public class CandidatesActivity extends BaseActivity {
     @Override
     public boolean onOptionsItemSelected(@NonNull MenuItem item) {
         int id = item.getItemId();
-        if (id == R.id.action_rerank) {
-            rerank();
-        } else if (id == R.id.action_refresh) {
+        if (id == R.id.action_refresh) {
             load();
         } else if (id == R.id.action_close) {
             new AlertDialog.Builder(this)
@@ -197,15 +194,6 @@ public class CandidatesActivity extends BaseActivity {
             return super.onOptionsItemSelected(item);
         }
         return true;
-    }
-
-    // 그 사이 새로 들어온 목격까지 반영해 다시 순위
-    private void rerank() {
-        toast("다시 검색 중…");
-        ApiClient.async(this, () -> ApiClient.rerank(this, caseId), c -> {
-            bind(c);
-            toast("다시 검색했습니다");
-        });
     }
 
     private class CandAdapter extends RecyclerView.Adapter<CandAdapter.Holder> {
