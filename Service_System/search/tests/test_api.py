@@ -5,7 +5,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.utils import timezone
 
 from search.embeddings import encode_b64
-from search.models import Camera, CaseAlert, MapInfo, SearchCase, Sighting
+from search.models import Camera, CandidateSighting, MapInfo, SearchCase, Sighting
 from search.serializers import iso
 
 from .helpers import (DIM, MODEL, T0, TARGET_ATTRS, SearchTestCase, Vec, cleanup_media, jpeg_bytes,
@@ -24,6 +24,11 @@ ISO_MS = r'^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}\+09:00$'
 def tearDownModule():
     cleanup_media()
 
+
+
+def alerts(**kw):
+    """알림 = 후보에 실시간으로 붙은 목격 연결 (live)"""
+    return CandidateSighting.objects.filter(live=True, **kw)
 
 class PermissionTest(SearchTestCase):
     def setUp(self):
@@ -312,22 +317,12 @@ class CaseApiTest(SearchTestCase):
         r = self.device_c.post('/api/sightings/', upload_payload('cam01', T0 + timedelta(seconds=600), TARGET_ATTRS,
                                                                 self.v.near(self.target)), format='multipart')
         self.assertEqual(r.status_code, 201)
-        self.assertFalse(CaseAlert.objects.exists())
+        self.assertFalse(alerts().exists())
         # 에지가 돌아와 기다리던 search-job을 가져가 임베딩을 보내면 그때 랭킹 (새로 올라온 기록까지)
         self.assertEqual([j['id'] for j in self.device_c.get('/api/search-jobs/').json()], [case['id']])
         self.assertEqual(self.post_embedding(case['id'], self.q)['num_candidates'], 1)
         top = self.searcher_c.get(f"/api/cases/{case['id']}/").json()['candidates'][0]
         self.assertEqual(top['num_sightings'], 4)
-
-    def test_rerank_without_embedding_is_400(self):
-        case = self.create_case()
-        r = self.searcher_c.post(f"/api/cases/{case['id']}/rerank/")
-        self.assertEqual(r.status_code, 400)
-        self.assertIn('에지', r.json()['detail'])
-        self.post_embedding(case['id'], self.q)
-        r = self.searcher_c.post(f"/api/cases/{case['id']}/rerank/")
-        self.assertEqual(r.status_code, 200)  # 점수는 늘 속성 + 외형
-        self.assertGreater(r.json()['candidates'][0]['emb_score'], 0)
 
     def test_close_ends_as_closed(self):
         case = self.create_case()
@@ -349,10 +344,9 @@ class ConfirmTest(SearchTestCase):
         cam1, cam2 = make_camera('cam01', 0, 0), make_camera('cam02', 50, 0)
         for t, cam in ((400, cam1), (500, cam2)):
             make_sighting(cam, T0 + timedelta(seconds=t), TARGET_ATTRS, v.near(self.target))
-        # 속성은 같고 외형이 다른 사람 → 따로 후보
-        other = v.rand()
+        # 속성은 같고 외형이 다른 사람(검색어와 코사인 0.3 → S ≈ 0.89라 기준 이상) → 따로 후보
         for t in (420, 520):
-            make_sighting(cam1, T0 + timedelta(seconds=t), TARGET_ATTRS, v.near(other))
+            make_sighting(cam1, T0 + timedelta(seconds=t), TARGET_ATTRS, v.at_cos(self.q, 0.30))
         self.case = self.create_case()
         self.post_embedding(self.case['id'], self.q)
         self.cands = self.searcher_c.get(f"/api/cases/{self.case['id']}/").json()['candidates']
@@ -378,7 +372,7 @@ class ConfirmTest(SearchTestCase):
         cid, cand_id = self.case['id'], self.cands[0]['id']
         self.searcher_c.post(f'/api/candidates/{cand_id}/confirm/')
         for path in (f'/api/candidates/{cand_id}/confirm/', f'/api/candidates/{self.cands[1]["id"]}/confirm/',
-                     f'/api/cases/{cid}/close/', f'/api/cases/{cid}/rerank/'):
+                     f'/api/cases/{cid}/close/'):
             with self.subTest(path=path):
                 r = self.searcher_c.post(path)
                 self.assertEqual(r.status_code, 400)
@@ -402,7 +396,7 @@ class ConfirmTest(SearchTestCase):
         r = self.device_c.post('/api/sightings/', upload_payload('cam01', T0 + timedelta(seconds=600), TARGET_ATTRS,
                                                                 self.v.near(self.target)), format='multipart')
         self.assertEqual(r.status_code, 201)
-        self.assertFalse(CaseAlert.objects.exists())
+        self.assertFalse(alerts().exists())
 
 
 class AlertTest(SearchTestCase):
@@ -435,7 +429,7 @@ class AlertTest(SearchTestCase):
                                   'seen'})
         self.assertEqual((a['case_id'], a['case_title'], a['seen']), (self.case['id'], '중앙공원 어르신 실종', False))
         self.assertEqual(a['sighting']['id'], s['id'])
-        self.assertGreaterEqual(a['score'], 0.65)  # S >= ALERT_SCORE
+        self.assertGreaterEqual(a['score'], 0.6)  # S >= MIN_SCORE
         # since_id 이후 새 알림 없음, seen 처리
         self.assertEqual(self.searcher_c.get('/api/alerts/', {'since_id': a['id']}).json(), [])
         r = self.searcher_c.post(f"/api/alerts/{a['id']}/seen/")
@@ -472,7 +466,7 @@ class AlertTest(SearchTestCase):
                     img=self.v.near(self.target))
         other = client_for(make_user('searcher2', 'searcher'))
         self.assertEqual(other.get('/api/alerts/').json(), [])
-        alert_id = CaseAlert.objects.get().id
+        alert_id = alerts().get().id
         self.assertEqual(other.post(f'/api/alerts/{alert_id}/seen/').status_code, 404)
         self.assertEqual(len(self.admin_c.get('/api/alerts/').json()), 1)
         self.searcher_c.post(f"/api/cases/{self.case['id']}/close/")
@@ -480,27 +474,27 @@ class AlertTest(SearchTestCase):
         # 종료된 수색에는 새 알림 안 생김
         self.upload(cam='cam02', t=T0 + timedelta(seconds=700), attrs=TARGET_ATTRS,
                     img=self.v.near(self.target))
-        self.assertEqual(CaseAlert.objects.count(), 1)
+        self.assertEqual(alerts().count(), 1)
 
     def test_case_without_embedding_gets_no_alerts(self):
         # 검색어 임베딩이 없는 수색(에지가 아직 안 보냄)은 알림도 없음
         case2 = self.create_case(title='임베딩 없는 수색')
         self.upload(cam='cam01', t=T0 + timedelta(seconds=900), attrs=TARGET_ATTRS, img=self.v.near(self.target))
-        self.assertFalse(CaseAlert.objects.filter(case_id=case2['id']).exists())
-        self.assertTrue(CaseAlert.objects.filter(case_id=self.case['id']).exists())  # 임베딩이 있는 수색은 알림
+        self.assertFalse(alerts(candidate__case_id=case2['id']).exists())
+        self.assertTrue(alerts(candidate__case_id=self.case['id']).exists())  # 임베딩이 있는 수색은 알림
 
     def test_upload_before_missing_time_does_not_alert(self):
         # 후보 범위는 시간 조건만: 실종 시각 − 30분보다 이른 기록은 알림 없음 (먼 카메라는 알림)
         self.upload(cam='cam01', t=T0 - timedelta(hours=2), attrs=TARGET_ATTRS, img=self.v.near(self.target))
-        self.assertFalse(CaseAlert.objects.exists())
+        self.assertFalse(alerts().exists())
         make_camera('camFar', 5000, 0)
         self.upload(cam='camFar', t=T0 + timedelta(seconds=600), attrs=TARGET_ATTRS, img=self.v.near(self.target))
-        self.assertEqual(CaseAlert.objects.count(), 1)
+        self.assertEqual(alerts().count(), 1)
 
     def test_upload_does_not_fail_when_no_cases(self):
         SearchCase.objects.all().delete()
         self.upload(cam='cam01', t=timezone.now())
-        self.assertFalse(CaseAlert.objects.exists())
+        self.assertFalse(alerts().exists())
 
 
 class TrackUpsertTest(SearchTestCase):
@@ -597,22 +591,22 @@ class TrackUpsertTest(SearchTestCase):
         img = self.v.at_cos(q, 0.35)  # 외형 점수 1 → S = 0.55·속성 + 0.45
         # 처음엔 속성이 안 맞아(S ≈ 0.55) 알림 없음
         self.send(T0 + timedelta(seconds=10), 0.5, {'gender': 'female', 'top_color': 'red'}, img=img)
-        self.assertFalse(CaseAlert.objects.exists())
+        self.assertFalse(alerts().exists())
         # 더 좋은 베스트샷이 오면서 속성이 맞음 → 다시 매칭해 알림 생성
         self.send(T0 + timedelta(seconds=30), 0.8, TARGET_ATTRS, img=img)
-        self.assertEqual(CaseAlert.objects.filter(case_id=case['id']).count(), 1)
+        self.assertEqual(alerts(candidate__case_id=case['id']).count(), 1)
         # 또 갱신돼도 같은 (수색, 기록) 알림은 하나만
         self.send(T0 + timedelta(seconds=50), 0.95, TARGET_ATTRS, img=img)
         self.send(T0 + timedelta(seconds=55), 0.6, TARGET_ATTRS, img=img)
-        self.assertEqual(CaseAlert.objects.count(), 1)
+        self.assertEqual(alerts().count(), 1)
         self.assertEqual(Sighting.objects.count(), 1)
-        alerts = self.searcher_c.get('/api/alerts/').json()
-        self.assertEqual(len(alerts), 1)
-        self.assertEqual(alerts[0]['sighting']['quality'], 0.95)
+        listed = self.searcher_c.get('/api/alerts/').json()
+        self.assertEqual(len(listed), 1)
+        self.assertEqual(listed[0]['sighting']['quality'], 0.95)
 
 
 class AlertScoreTest(SearchTestCase):
-    """알림 = 그 기록의 S(랭킹과 같은 점수) >= ALERT_SCORE 0.65. 고정 구간이라 수색 안 다른 기록과 상관없음 (리뷰 B5)"""
+    """알림 = 그 기록의 S(랭킹과 같은 점수) >= MIN_SCORE 0.6이라 후보에 붙음. 고정 구간이라 수색 안 다른 기록과 상관없음 (리뷰 B5)"""
 
     def setUp(self):
         super().setUp()
@@ -627,20 +621,20 @@ class AlertScoreTest(SearchTestCase):
         self.assertEqual(self.device_c.post('/api/sightings/', p, format='multipart').status_code, 201)
 
     def test_weak_match_does_not_alert(self):
-        # 첫 기록(코사인 0.10) 뒤에 속성 0.56·코사인 0.29(외형 0.7)인 사람 → S = 0.55·0.56 + 0.45·0.7 ≈ 0.62 → 알림 없음
+        # 첫 기록(코사인 0.10) 뒤에 속성 0.56·코사인 0.25(외형 0.5)인 사람 → S = 0.55·0.56 + 0.45·0.5 ≈ 0.53 → 알림 없음
         # (예전 min-max에서는 기록이 적을 때 외형이 1.0으로 늘어나 S≈0.80 오탐)
         self.upload({'gender': 'female', 'top_color': 'red'}, 0.10, 60)
         partial = {**TARGET_ATTRS, 'top_color': 'red', 'bottom_color': 'unknown', 'carry': 'unknown'}
-        self.upload(partial, 0.29, 120)
-        self.assertFalse(CaseAlert.objects.exists())
+        self.upload(partial, 0.25, 120)
+        self.assertFalse(alerts().exists())
         # 속성이 다 맞고 코사인 0.2(외형 0.25) → S = 0.55 + 0.45·0.25 ≈ 0.66 → 알림, 알림 점수 = S
         self.upload(TARGET_ATTRS, 0.20, 180)
-        self.assertAlmostEqual(CaseAlert.objects.get().score, 0.6625, places=3)
+        self.assertAlmostEqual(alerts().get().score, 0.6625, places=3)
 
     def test_good_attributes_but_unrelated_appearance_does_not_alert(self):
-        # 속성은 다 맞지만 외형 코사인 0.05 → S = 0.55 < 0.65
+        # 속성은 다 맞지만 외형 코사인 0.05 → S = 0.55 < 0.6
         self.upload(TARGET_ATTRS, 0.05, 60)
-        self.assertFalse(CaseAlert.objects.exists())
+        self.assertFalse(alerts().exists())
 
 
 class SightingImageTest(SearchTestCase):
@@ -675,9 +669,10 @@ class CaseOwnershipTest(SearchTestCase):
     def setUp(self):
         super().setUp()
         v = Vec(5)
-        make_sighting(make_camera('cam01', 0, 0), T0 + timedelta(seconds=60), TARGET_ATTRS, v.rand())
+        q = v.rand()
+        make_sighting(make_camera('cam01', 0, 0), T0 + timedelta(seconds=60), TARGET_ATTRS, v.at_cos(q, 0.30))
         self.case = self.create_case()
-        self.post_embedding(self.case['id'], v.rand())
+        self.post_embedding(self.case['id'], q)
         self.cand_id = self.searcher_c.get(f"/api/cases/{self.case['id']}/").json()['candidates'][0]['id']
         self.other = client_for(make_user('searcher2', 'searcher'))
 
@@ -685,7 +680,6 @@ class CaseOwnershipTest(SearchTestCase):
         cid = self.case['id']
         self.assertEqual(self.other.get('/api/cases/').json()['count'], 0)
         self.assertEqual(self.other.get(f'/api/cases/{cid}/').status_code, 404)
-        self.assertEqual(self.other.post(f'/api/cases/{cid}/rerank/').status_code, 404)
         self.assertEqual(self.other.post(f'/api/cases/{cid}/close/').status_code, 404)
         self.assertEqual(self.other.get(f'/api/candidates/{self.cand_id}/route/').status_code, 404)
         self.assertEqual(self.other.post(f'/api/candidates/{self.cand_id}/confirm/').status_code, 404)

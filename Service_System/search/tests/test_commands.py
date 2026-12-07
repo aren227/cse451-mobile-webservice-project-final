@@ -9,7 +9,7 @@ from django.test import TestCase
 from django.utils import timezone
 from rest_framework.authtoken.models import Token
 
-from search.models import Camera, Candidate, CandidateSighting, CaseAlert, SearchCase, Sighting
+from search.models import Camera, Candidate, CandidateSighting, SearchCase, Sighting
 from search.permissions import role_of
 
 from .helpers import T0, SearchTestCase, cleanup_media, make_camera, make_sighting
@@ -61,7 +61,7 @@ class PurgeTest(SearchTestCase):
         active = SearchCase.objects.create(title='진행 중', query_attrs={})
         cand = Candidate.objects.create(case=active, rank=1, score=0.9, rep_sighting=self.old_cand)
         CandidateSighting.objects.create(candidate=cand, sighting=self.old_cand)
-        CaseAlert.objects.create(case=active, sighting=self.old_alert, score=0.8)
+        CandidateSighting.objects.create(candidate=cand, sighting=self.old_alert, score=0.8, live=True)  # 알림
         # 최근에 종료된 수색의 기록은 보호 안 함, 30일 넘게 지난 종료 수색은 삭제
         recent_closed = SearchCase.objects.create(title='최근 종료', query_attrs={}, status='found',
                                                   closed_at=now - timedelta(days=5))
@@ -104,7 +104,7 @@ class ClearSightingsTest(SearchTestCase):
         self.case = SearchCase.objects.create(title='평가 수색', query_attrs={})
         cand = Candidate.objects.create(case=self.case, rank=1, score=0.9, rep_sighting=self.evals[0])
         CandidateSighting.objects.create(candidate=cand, sighting=self.evals[0])
-        CaseAlert.objects.create(case=self.case, sighting=self.evals[1], score=0.8)
+        CandidateSighting.objects.create(candidate=cand, sighting=self.evals[1], score=0.8, live=True)  # 알림
 
     def test_clear_one_edge_keeps_others_and_cases(self):
         name = self.evals[0].image.name
@@ -115,7 +115,7 @@ class ClearSightingsTest(SearchTestCase):
         self.assertFalse(storage.exists(name))  # 이미지 파일도 삭제
         self.assertTrue(SearchCase.objects.filter(pk=self.case.pk).exists())
         self.assertFalse(Candidate.objects.exists())  # 기록이 없어진 빈 후보는 정리
-        self.assertFalse(CaseAlert.objects.exists())
+        self.assertFalse(CandidateSighting.objects.exists())  # 알림(live 연결)도 같이
         self.assertIn('2건', out.getvalue())
 
     def test_clear_all_with_cases(self):

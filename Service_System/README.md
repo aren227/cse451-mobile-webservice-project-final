@@ -53,9 +53,9 @@ curl -H "Authorization: Token $TOKEN" -H 'Content-Type: application/json' \
 ```
 
 수색 흐름: 앱 폼 → `POST /api/cases/`(`pending`, 후보 없음) → 에지가 `GET /api/search-jobs/`로 가져가 CLIP 텍스트 임베딩을
-`POST /api/search-jobs/{id}/embedding/` → 서버가 바로 랭킹(`ready`). **에지가 꺼져 있으면 `pending`으로 남고 후보·알림이 없다**
-(rerank도 400). "이 사람 맞음" `POST /api/candidates/{id}/confirm/` = 그 후보 `confirmed` + 수색 `found`로 종료,
-`POST /api/cases/{id}/close/` = 찾지 못하고 `closed`. 끝난 수색은 읽기만(rerank·close·confirm·임베딩 제출 400).
+`POST /api/search-jobs/{id}/embedding/` → 서버가 바로 랭킹(`ready`). **에지가 꺼져 있으면 `pending`으로 남고 후보·알림이 없다**.
+그 뒤 올라오는 목격은 후보에 이어 붙는다(= 알림, "다시 검색"은 없음). "이 사람 맞음" `POST /api/candidates/{id}/confirm/` = 그 후보 `confirmed` + 수색 `found`로 종료,
+`POST /api/cases/{id}/close/` = 찾지 못하고 `closed`. 끝난 수색은 읽기만(close·confirm·임베딩 제출 400).
 
 ## 테스트
 
@@ -65,7 +65,7 @@ python manage.py test search     # search 앱만
 ```
 
 - `search/tests/test_vocab.py`: `search/vocab/` 복사본이 `../common/`과 같은지 (common/이 없으면 skip) + 문장 테스트 벡터
-- `test_ranking.py`: 점수·묶기·타깃 1위·후보 범위(시간 조건), `test_api.py`: 권한·업로드·수색(임베딩 대기·rerank 400)·이 사람 맞음·끝난 수색 읽기만·알림,
+- `test_ranking.py`: 점수·묶기·타깃 1위·후보 범위(시간 조건), `test_api.py`: 권한·업로드·수색(임베딩 대기)·새 목격의 후보 배정(= 알림)·이 사람 맞음·끝난 수색 읽기만,
   `test_commands.py`: seed_demo / purge_sightings / clear_sightings, `test_web.py`: Image blog 화면
 
 `common/attributes.json`이나 `common/sentence.py`가 바뀌면 다시 복사한다.
@@ -78,7 +78,7 @@ cp ../common/attributes.json ../common/sentence.py search/vocab/
 
 | 경로 | 내용 |
 |---|---|
-| `search/models.py` | Camera, MapInfo, Sighting, SearchCase, Candidate(+CandidateSighting), CaseAlert |
+| `search/models.py` | Camera, MapInfo, Sighting, SearchCase, Candidate(+CandidateSighting: 후보 ↔ 목격, 실시간으로 붙은 연결 `live` = 알림) |
 | `search/views.py`, `api_urls.py` | `/api/` 엔드포인트 (contracts §5.3) |
 | `search/services.py` | 후보 범위(시간 조건), 기록별 점수(`score_one`), 랭킹, 검색어 임베딩 받기, 수색 끝내기(`end_case`·"이 사람 맞음"), 새 목격의 후보 배정·알림(`on_new_sighting`), 트랙 upsert |
 | `search/scoring.py` | 속성 점수, 외형 점수(고정 구간), S 합치기, 같은 사람 규칙(평균 외형 코사인 + 이동 가능)과 탐욕 묶기 (numpy) |
@@ -103,8 +103,7 @@ cp ../common/attributes.json ../common/sentence.py search/vocab/
 | `W_ATTR`, `W_IMG` | 0.55 / 0.45 (잠정) | 목격 기록 점수 S = W_ATTR·속성 + W_IMG·외형 (0~1). 지정한 속성이 없으면 S = 외형 |
 | `ATTR_WEIGHTS` | None | None이면 attributes.json `score_weights` |
 | `COS_LO`, `COS_HI` | 0.15 / 0.35 (잠정) | 외형 = clip((cos(검색어, 크롭 이미지) − 0.15) / 0.2, 0, 1). 실제 CLIP 텍스트→이미지 코사인은 0.2~0.35 |
-| `MIN_SCORE` | 0.4 (잠정) | 후보 최소 점수: 묶음 최고 S가 이보다 낮으면 후보 아님. 다 빠지면 빈 목록 = "유사 후보 없음" |
-| `ALERT_SCORE` | 0.65 (잠정) | 새 목격 알림: 그 기록의 S (랭킹과 같은 점수, 진행 중이고 임베딩이 있는 수색만). `MIN_SCORE` 이상이라 알림 온 기록은 항상 후보 목록에 있음 |
+| `MIN_SCORE` | 0.6 | 후보·알림 기준 하나: 묶음 최고 S가 이보다 낮으면 후보 아님(다 빠지면 빈 목록 = "유사 후보 없음"), 새 목격의 S가 이 이상이면 후보에 붙음 = 알림 |
 | `SAME_PERSON_COS` | 0.85 (잠정) | 같은 사람 규칙: 묶음 평균 이미지 임베딩과의 코사인 (동선 묶기) |
 | `SAME_PERSON_ATTR` | 0.95 | 같은 사람 규칙: 묶음의 모든 기록과 VLM 속성 일치도 (사진만으로는 같은 옷의 다른 사람이 섞임, 0.9면 지팡이만 다른 사람이 섞임) |
 | `TIME_MARGIN_MIN` | 30 | 후보 범위: t_best ≥ 실종 시각 − 30분 (실종 시각이 없으면 모든 기록) |
@@ -116,11 +115,12 @@ cp ../common/attributes.json ../common/sentence.py search/vocab/
 
 새 목격 기록이 올라오면(`on_new_sighting`) 진행 중인 수색마다 S ≥ `MIN_SCORE`인 기록을 후보에 이어 붙인다: 점수 높은 후보부터
 같은 사람 규칙으로 붙여 보고, 붙을 후보가 없으면 새 후보(새 사람). 후보 목록은 수색을 만들 때 멈춰 있지 않고 계속 자란다.
-"다시 검색"은 처음부터 다시 묶는다.
+새로 붙은 연결(`CandidateSighting.live`)이 곧 알림이라 알림이 온 기록은 항상 후보 목록에 있다. "다시 검색"은 없다
+(새 목격이 실시간으로 붙으므로 필요 없고, 다시 묶으면 후보 id·알림 이력이 바뀐다).
 
-외형 점수는 고정 구간이라 S가 절대값이다 (수색 안 다른 기록과 상관없음) → 후보(`MIN_SCORE`)와 알림(`ALERT_SCORE`)을 같은 S로 판단.
-`MIN_SCORE` 0.4: 속성만 다 맞고 외형이 안 닮으면 S = 0.55라 후보로는 남고, 속성 일부(0.47)만 맞고 외형도 안 닮으면(S ≈ 0.26) 뺀다.
-`ALERT_SCORE` 0.65: 속성 0.56·코사인 0.29(S ≈ 0.62)는 알림 안 함, 속성이 다 맞고 코사인 0.2(S ≈ 0.66)부터 알림.
+외형 점수는 고정 구간이라 S가 절대값이다 (수색 안 다른 기록과 상관없음) → 기준 하나(`MIN_SCORE`)로 후보와 알림을 판단.
+`MIN_SCORE` 0.6: 속성만 다 맞고 외형이 안 닮으면 S = 0.55라 빠지고, 속성이 다 맞고 코사인 0.2(S ≈ 0.66)면 들어간다.
+S1~S3 평가 수색에서 찾는 사람을 하나도 놓치지 않는 가장 높은 값(0.65면 S3 28건 중 2건, 0.8이면 7건이 목록에서 빠짐).
 
 ## 보존기간 (예약 작업)
 

@@ -1,4 +1,4 @@
-"""수색 랭킹·새 목격의 후보 배정·알림·발견 처리 (요청 처리 중에 바로 계산, 백그라운드 워커 없음)
+"""수색 랭킹·새 목격의 후보 배정(= 알림)·발견 처리 (요청 처리 중에 바로 계산, 백그라운드 워커 없음)
 
 검색어 임베딩(에지가 계산)이 있어야 랭킹·알림을 한다. 에지가 꺼져 있으면 수색은 "임베딩 대기"로 남는다.
 """
@@ -12,7 +12,7 @@ from django.utils import timezone
 
 from . import scoring
 from .embeddings import from_bytes
-from .models import Candidate, CandidateSighting, CaseAlert, SearchCase, Sighting
+from .models import Candidate, CandidateSighting, SearchCase, Sighting
 from .scoring import conf
 
 log = logging.getLogger(__name__)
@@ -80,7 +80,7 @@ def person_arrays(rows, model, dim):
 def rank_case(case):
     """후보 범위 → 기록별 점수 S → S 순서로 같은 사람 묶기 → 최고 S >= MIN_SCORE인 묶음을 전부 후보로 저장 (점수순)
 
-    수색을 만들 때(검색어 임베딩 도착)와 "다시 검색" 때 처음부터 다시 묶음. 그 뒤 새 기록은 add_to_candidates가 이어 붙임.
+    검색어 임베딩이 도착했을 때 한 번만 (그 전까지 쌓인 기록). 그 뒤 새 기록은 on_new_sighting이 이어 붙임.
 
     검색어 임베딩이 있어야 함 (없으면 부르지 않음). 저장한 후보 수 반환.
     """
@@ -102,7 +102,8 @@ def rank_case(case):
             cand = Candidate.objects.create(
                 case=case, rank=r, score=round(best.score, 4), attr_score=round(best.attr_score or 0.0, 4),
                 emb_score=round(best.emb_score, 4), matched_attrs=best.matched_attrs, rep_sighting=best)
-            CandidateSighting.objects.bulk_create([CandidateSighting(candidate=cand, sighting=s) for s in g])
+            CandidateSighting.objects.bulk_create(
+                [CandidateSighting(candidate=cand, sighting=s, score=round(s.score, 4)) for s in g])
     return len(groups)
 
 
@@ -135,7 +136,7 @@ def confirm_candidate(cand):
         end_case(cand.case, 'found')
 
 
-# ---------------------------------------------------------------- 새 목격 → 후보 배정·알림
+# ---------------------------------------------------------------- 새 목격 → 후보 배정 (= 알림)
 
 def set_best(cand, s, score, attr, img, matched):
     """후보의 대표 기록·점수를 이 기록으로 (후보 점수 = 묶음 최고 S)"""
@@ -151,39 +152,40 @@ def renumber(case):
     Candidate.objects.bulk_update(cands, ['rank'])
 
 
+def joins(cand, s):
+    """같은 사람 규칙(랭킹 때와 같음)으로 기록 s가 이 후보(묶음)에 붙을 수 있는지"""
+    group = [x.sighting for x in cand.links.all()]
+    rows = group + [s]
+    return scoring.same_person(len(group), list(range(len(group))), *person_arrays(rows, *main_model(rows)))
+
+
 def add_to_candidates(case, s, score, attr, img, matched):
-    """새 기록을 이 수색의 후보에 넣음: 점수 높은 후보부터 같은 사람 규칙(랭킹 때와 같음)으로 붙여 보고,
-    붙을 후보가 없으면 새 후보(새 사람). 순위를 다시 매기고 기록이 들어간 후보를 반환"""
+    """새 기록을 이 수색의 후보에 넣음: 점수 높은 후보부터 붙여 보고, 붙을 후보가 없으면 새 후보(새 사람).
+    순위를 다시 매김 → 새로 만든 연결(= 알림). 이미 들어 있던 기록(긴 트랙 재전송)이면 점수만 갱신하고 None"""
     cands = list(case.candidates.prefetch_related('links__sighting__camera').order_by('rank'))
-    target = None
-    for cand in cands:
-        group = [link.sighting for link in cand.links.all()]
-        if any(g.pk == s.pk for g in group):  # 이미 들어 있음 (긴 트랙 재전송)
-            target = cand
-            break
-        rows = group + [s]
-        if scoring.same_person(len(group), list(range(len(group))), *person_arrays(rows, *main_model(rows))):
-            CandidateSighting.objects.create(candidate=cand, sighting=s)
-            target = cand
-            break
-    if target is None:
-        target = Candidate(case=case, rank=len(cands) + 1)
-        set_best(target, s, score, attr, img, matched)
-        target.save()
-        CandidateSighting.objects.create(candidate=target, sighting=s)
-    elif round(score, 4) > target.score:
+    link = None
+    old = next(((cand, x) for cand in cands for x in cand.links.all() if x.sighting_id == s.pk), None)
+    if old is not None:
+        target, old_link = old
+        old_link.score = round(score, 4)
+        old_link.save(update_fields=['score'])
+    else:
+        target = next((cand for cand in cands if joins(cand, s)), None)
+        if target is None:
+            target = Candidate(case=case, rank=len(cands) + 1)
+            set_best(target, s, score, attr, img, matched)
+            target.save()
+        link = CandidateSighting.objects.create(candidate=target, sighting=s, score=round(score, 4), live=True)
+    if round(score, 4) > target.score:
         set_best(target, s, score, attr, img, matched)
         target.save(update_fields=['score', 'attr_score', 'emb_score', 'matched_attrs', 'rep_sighting'])
     renumber(case)
-    return target
+    return link
 
 
 def on_new_sighting(s):
     """목격 기록이 올라올 때마다(새 기록·긴 트랙 갱신) 진행 중이고 검색어 임베딩이 있는 수색마다:
-    후보 범위 안이고 S >= MIN_SCORE면 후보에 배정, S >= ALERT_SCORE면 알림 → 새로 만든 알림 목록 반환
-
-    알림이 온 기록은 항상 후보 목록에 있다 (ALERT_SCORE >= MIN_SCORE).
-    """
+    후보 범위 안이고 S >= MIN_SCORE면 후보에 붙임 → 새로 붙은 연결(live) = 알림. 새 알림 목록 반환"""
     c = conf()
     created = []
     for case in SearchCase.objects.filter(status='active', emb_status='ready'):
@@ -194,27 +196,12 @@ def on_new_sighting(s):
             if score < c['MIN_SCORE']:
                 continue
             with transaction.atomic():
-                add_to_candidates(case, s, score, attr, img, matched)
-                if score >= c['ALERT_SCORE']:
-                    alert, new = CaseAlert.objects.get_or_create(case=case, sighting=s,
-                                                                 defaults={'score': round(score, 4)})
-                    if new:
-                        created.append(alert)
+                link = add_to_candidates(case, s, score, attr, img, matched)
+            if link is not None:
+                created.append(link)
         except Exception:  # 수색 하나의 계산 실패가 업로드를 막지 않도록
-            log.exception('candidate/alert update failed: case=%s sighting=%s', case.pk, s.pk)
+            log.exception('candidate update failed: case=%s sighting=%s', case.pk, s.pk)
     return created
-
-
-def alert_candidates(alerts):
-    """알림마다 그 기록이 들어간 후보 id ({알림 id: 후보 id}, 다시 검색으로 빠졌으면 없음)"""
-    keys = {(a.case_id, a.sighting_id): a.pk for a in alerts}
-    links = CandidateSighting.objects.filter(candidate__case_id__in={a.case_id for a in alerts},
-                                             sighting_id__in={a.sighting_id for a in alerts})
-    out = {}
-    for case_id, sighting_id, cand_id in links.values_list('candidate__case_id', 'sighting_id', 'candidate_id'):
-        if (case_id, sighting_id) in keys:
-            out[keys[(case_id, sighting_id)]] = cand_id
-    return out
 
 
 # ---------------------------------------------------------------- 긴 트랙 재전송 (upsert)

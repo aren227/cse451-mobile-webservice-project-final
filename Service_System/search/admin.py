@@ -2,7 +2,7 @@ from django.contrib import admin
 from django.urls import reverse
 from django.utils.html import format_html
 
-from .models import Camera, CandidateSighting, Candidate, CaseAlert, MapInfo, SearchCase, Sighting
+from .models import Camera, CandidateSighting, Candidate, MapInfo, SearchCase, Sighting
 
 
 @admin.register(Camera)
@@ -60,8 +60,9 @@ class SearchCaseAdmin(admin.ModelAdmin):
     inlines = [CandidateInline]
 
 
-@admin.register(CaseAlert)
-class CaseAlertAdmin(admin.ModelAdmin):
-    list_display = ('id', 'case', 'sighting', 'score', 'seen', 'created_at')
-    list_filter = ('seen',)
-    raw_id_fields = ('sighting',)
+@admin.register(CandidateSighting)
+class CandidateSightingAdmin(admin.ModelAdmin):
+    """후보 ↔ 목격 연결. live = 수색을 만든 뒤 실시간으로 붙음 = 알림"""
+    list_display = ('id', 'candidate', 'sighting', 'score', 'live', 'seen', 'added_at')
+    list_filter = ('live', 'seen')
+    raw_id_fields = ('candidate', 'sighting')

@@ -271,16 +271,18 @@ def route_json(cand, links, request):
     }
 
 
-def alert_json(alert, request, candidate_id=None):
+def alert_json(link, request):
+    """알림 = 후보에 실시간으로 붙은 목격 연결 (CandidateSighting, live)"""
+    case = link.candidate.case
     return {
-        'id': alert.pk,
-        'case_id': alert.case_id,
-        'candidate_id': candidate_id,  # 이 기록이 들어간 후보 (앱은 알림을 누르면 그 인물 화면을 엶)
-        'case_title': alert.case.title,
-        'score': alert.score,
-        'sighting': sighting_json(alert.sighting, request),
-        'created_at': iso(alert.created_at),
-        'seen': alert.seen,
+        'id': link.pk,
+        'case_id': case.pk,
+        'candidate_id': link.candidate_id,  # 앱은 알림을 누르면 이 후보(인물) 화면을 엶
+        'case_title': case.title,
+        'score': link.score,
+        'sighting': sighting_json(link.sighting, request),
+        'created_at': iso(link.added_at),
+        'seen': link.seen,
     }
 
 

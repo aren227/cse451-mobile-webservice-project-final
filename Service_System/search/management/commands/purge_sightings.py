@@ -22,8 +22,8 @@ class Command(BaseCommand):
             closed_at__lt=now - timedelta(days=opts['case_days']))
         n_cases = old_cases.count()
 
-        # 2) 진행 중인 수색의 후보·알림에 연결된 기록은 남기고 나머지 오래된 기록 삭제
-        keep = Q(candidate_links__candidate__case__status='active') | Q(alerts__case__status='active')
+        # 2) 진행 중인 수색의 후보(알림 포함)에 연결된 기록은 남기고 나머지 오래된 기록 삭제
+        keep = Q(candidate_links__candidate__case__status='active')
         keep_ids = set(Sighting.objects.filter(keep).values_list('id', flat=True))
         keep_ids |= set(Candidate.objects.filter(case__status='active', rep_sighting__isnull=False)
                         .values_list('rep_sighting_id', flat=True))

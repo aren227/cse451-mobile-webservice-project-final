@@ -15,7 +15,6 @@ urlpatterns = [
     path('sightings/<int:pk>/frame/', views.SightingImageView.as_view(field='frame_image'), name='sighting-frame'),
     path('cases/', views.CaseListView.as_view()),
     path('cases/<int:pk>/', views.CaseDetailView.as_view()),
-    path('cases/<int:pk>/rerank/', views.CaseRerankView.as_view()),
     path('cases/<int:pk>/close/', views.CaseCloseView.as_view()),
     path('search-jobs/', views.SearchJobListView.as_view()),
     path('search-jobs/<int:pk>/embedding/', views.SearchJobEmbeddingView.as_view()),

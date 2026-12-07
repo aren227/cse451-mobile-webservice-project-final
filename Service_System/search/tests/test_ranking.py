@@ -3,7 +3,9 @@ from datetime import timedelta
 import numpy as np
 from django.test import SimpleTestCase
 
-from search import scoring
+from search import scoring, services
+from search.embeddings import from_bytes
+from search.models import SearchCase, Sighting
 from .helpers import DIM, T0, TARGET_ATTRS, SearchTestCase, Vec, cleanup_media, make_camera, make_sighting
 
 
@@ -224,24 +226,30 @@ class RankingApiTest(SearchTestCase):
         self.assertIn(self.too_early, sum(self.route_ids(case['id']), []))
 
     def test_different_emb_model_gets_zero_embedding_score(self):
+        # 모델이 다른 검색어 임베딩 → 모든 기록의 외형 점수 0 → 속성이 다 맞아도 S = 0.55 < MIN_SCORE 0.6 → 후보 없음
         case = self.create_case()
         self.post_embedding(case['id'], self.q, model='other-model')
-        cands = self.searcher_c.get(f"/api/cases/{case['id']}/").json()['candidates']
-        self.assertTrue(cands)
-        self.assertTrue(all(c['emb_score'] == 0.0 for c in cands))
+        obj = SearchCase.objects.get(pk=case['id'])
+        s = Sighting.objects.get(pk=self.target_ids[0])
+        self.assertEqual(services.score_one(obj, s, from_bytes(obj.query_emb))[2], 0.0)
+        self.assertEqual(self.searcher_c.get(f"/api/cases/{case['id']}/").json()['candidates'], [])
 
-    def test_rerank_includes_new_sightings(self):
+    def test_new_sighting_joins_target_candidate(self):
+        # 수색을 만든 뒤 들어온 기록은 다시 랭킹하지 않고 같은 사람 후보에 이어 붙음 = 알림 (live 연결)
         case = self.create_case()
         self.post_embedding(case['id'], self.q)
+        top = self.searcher_c.get(f"/api/cases/{case['id']}/").json()['candidates'][0]
         new = make_sighting(self.cams['cam02'], T0 + timedelta(seconds=700), TARGET_ATTRS, self.v.near(self.target))
-        body = self.searcher_c.post(f"/api/cases/{case['id']}/rerank/").json()
-        top = body['candidates'][0]
-        self.assertEqual(top['num_sightings'], 4)
-        self.assertEqual(top['last_sighting']['id'], new.id)
+        links = services.on_new_sighting(new)
+        self.assertEqual([(x.candidate_id, x.live) for x in links], [(top['id'], True)])
+        top = self.searcher_c.get(f"/api/cases/{case['id']}/").json()['candidates'][0]
+        self.assertEqual((top['num_sightings'], top['last_sighting']['id']), (4, new.id))
+        # 같은 기록이 다시 들어와도(긴 트랙 재전송) 알림은 한 번만
+        self.assertEqual(services.on_new_sighting(new), [])
 
 
 class FixedScoreTest(SearchTestCase):
-    """S는 고정 구간 외형 점수를 쓰는 절대값 → 후보 최소 점수(MIN_SCORE 0.4)로 "유사 후보 없음"을 판단"""
+    """S는 고정 구간 외형 점수를 쓰는 절대값 → 후보·알림 기준(MIN_SCORE 0.6) 하나로 판단, 넘는 묶음이 없으면 '유사 후보 없음'"""
 
     def setUp(self):
         super().setUp()
@@ -258,19 +266,18 @@ class FixedScoreTest(SearchTestCase):
         case = self.create_case()
         self.post_embedding(case['id'], self.q)
         cands = self.searcher_c.get(f"/api/cases/{case['id']}/").json()['candidates']
-        self.assertEqual([c['rep_sighting']['id'] for c in cands], [ok.id, weak.id])
+        # 검색어와 안 닮은 외형(코사인 0.05) → 외형 점수 0, S = 0.55 < 0.6 → 속성이 다 맞아도 후보 아님
+        self.assertEqual([c['rep_sighting']['id'] for c in cands], [ok.id])
         # 외형 점수 = (0.30 − 0.15) / 0.2 = 0.75, S = 0.55·1.0 + 0.45·0.75
         self.assertEqual([cands[0][k] for k in ('attr_score', 'emb_score', 'score')], [1.0, 0.75, 0.8875])
-        # 검색어와 안 닮은 외형(코사인 0.05) → 외형 점수 0, S = 0.55 (속성이 다 맞아 후보로는 남고 순위만 아래)
-        self.assertEqual([cands[1][k] for k in ('emb_score', 'score')], [0.0, 0.55])
-        # 기록이 더 들어와 다시 랭킹해도 점수는 그대로 (예전 min-max는 수색 안 다른 기록에 따라 바뀜)
+        # 기록이 더 들어와도 각 기록의 S는 그대로 (예전 min-max는 수색 안 다른 기록에 따라 바뀜)
+        obj = SearchCase.objects.get(pk=case['id'])
         self.add(TARGET_ATTRS, 0.34, 180)
-        body = self.searcher_c.post(f"/api/cases/{case['id']}/rerank/").json()
-        score = {c['rep_sighting']['id']: c['score'] for c in body['candidates']}
-        self.assertEqual((score[ok.id], score[weak.id]), (0.8875, 0.55))
+        q = from_bytes(obj.query_emb)
+        self.assertEqual([round(services.score_one(obj, s, q)[0], 4) for s in (ok, weak)], [0.8875, 0.55])
 
     def test_below_min_score_is_no_match(self):
-        # 속성 일부만 맞음(0.47: 상의·하의 색이 다름) + 외형도 안 닮음 → S = 0.55·0.47 ≈ 0.26 < 0.4 → "유사 후보 없음"
+        # 속성 일부만 맞음(0.47: 상의·하의 색이 다름) + 외형도 안 닮음 → S = 0.55·0.47 ≈ 0.26 < 0.6 → "유사 후보 없음"
         partial = {**TARGET_ATTRS, 'top_color': 'red', 'bottom_color': 'blue', 'carry': 'none'}
         self.add(partial, 0.05, 60)
         case = self.create_case()

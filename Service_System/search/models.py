@@ -142,24 +142,14 @@ class Candidate(models.Model):
 
 
 class CandidateSighting(models.Model):
+    """후보(사람) ↔ 목격 기록. 수색을 만든 뒤 새 목격이 붙은 연결(live)이 곧 알림"""
     candidate = models.ForeignKey(Candidate, on_delete=models.CASCADE, related_name='links')
     sighting = models.ForeignKey(Sighting, on_delete=models.CASCADE, related_name='candidate_links')
-
-    class Meta:
-        unique_together = [('candidate', 'sighting')]
-
-
-class CaseAlert(models.Model):
-    """진행 중인 수색과 맞는 새 목격 기록 알림"""
-    case = models.ForeignKey(SearchCase, on_delete=models.CASCADE, related_name='alerts')
-    sighting = models.ForeignKey(Sighting, on_delete=models.CASCADE, related_name='alerts')
-    score = models.FloatField()
-    created_at = models.DateTimeField(auto_now_add=True)
-    seen = models.BooleanField(default=False)
+    score = models.FloatField(default=0.0)                 # 이 수색에서 그 기록의 S
+    added_at = models.DateTimeField(default=timezone.now)
+    live = models.BooleanField(default=False)              # 처음 랭킹 뒤 실시간으로 붙음 = 알림
+    seen = models.BooleanField(default=False)              # 알림 읽음
 
     class Meta:
         ordering = ['id']
-        unique_together = [('case', 'sighting')]
-
-    def __str__(self):
-        return f'case {self.case_id} ← sighting {self.sighting_id}'
+        unique_together = [('candidate', 'sighting')]

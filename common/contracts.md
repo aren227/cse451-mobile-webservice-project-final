@@ -202,7 +202,7 @@ dataset/<scenario_id>/
   "candidates": [ { "...Candidate..." } ]
 }
 ```
-- `status`: `active`(진행 중) / `found`(이 사람 맞음으로 끝냄) / `closed`(찾지 못하고 끝냄). **끝난 수색(found·closed)은 읽기만** — rerank·close·confirm·임베딩 제출은 400
+- `status`: `active`(진행 중) / `found`(이 사람 맞음으로 끝냄) / `closed`(찾지 못하고 끝냄). **끝난 수색(found·closed)은 읽기만** — close·confirm·임베딩 제출은 400
 - `emb_status`: `pending`(에지가 검색어 임베딩을 아직 안 보냄 = 후보 없음, "임베딩 대기") / `ready`(임베딩을 받아 랭킹까지 끝남)
 - 검색은 에지가 있어야 한다: 에지가 꺼져 있으면 수색은 시간이 지나도 `pending`이고 후보·알림이 없다. 에지가 다시 켜지면 `GET /api/search-jobs/`로 기다리던 수색을 가져가 임베딩을 보내고, 서버는 그때 랭킹한다
 - **Candidate** `confirmed`: "이 사람 맞음"으로 고른 후보(수색당 최대 1명). 끝난 수색에서 누가 실종자였는지 보여 줌
@@ -224,7 +224,6 @@ dataset/<scenario_id>/
 | GET | `/api/cases/` | searcher | `?status=active` (쉼표로 여러 개: `?status=found,closed`) | 페이지네이션 `[Case]` (candidates 제외) |
 | POST | `/api/cases/` | searcher | `{"title","query_attrs","missing_time"}` (앱 수색 폼) | 201 `Case` (`emb_status: pending`, 후보 없음) |
 | GET | `/api/cases/{id}/` | searcher | — | `Case` (candidates 포함) |
-| POST | `/api/cases/{id}/rerank/` | searcher | — | `Case` (그 사이 새로 들어온 목격까지 반영해 다시 랭킹. 검색어 임베딩이 없으면 400) |
 | POST | `/api/cases/{id}/close/` | searcher | — (본문은 보지 않음) | `Case` (`status: closed` = 찾지 못하고 끝냄) |
 | GET | `/api/search-jobs/` | device | `?status=pending` | `[{"id": 7, "query_text_en": "...", "created_at": "..."}]` (id = case id) |
 | POST | `/api/search-jobs/{id}/embedding/` | device | `{"emb": "<base64>", "emb_model": "...", "emb_dim": 512}` | `{"emb_status": "ready", "num_candidates": 5}` (받자마자 랭킹) |
@@ -234,16 +233,16 @@ dataset/<scenario_id>/
 | POST | `/api/alerts/{id}/seen/` | searcher | — | `Alert` |
 | (기존) | `/api_root/Post/` | — | 중간 프로젝트 API | 호환 유지 |
 
-`Alert`: `{"id": 5, "case_id": 7, "candidate_id": 31, "case_title": "...", "score": 0.80, "sighting": Sighting, "created_at": "...", "seen": false}` (`candidate_id` = 그 기록이 들어간 후보, "다시 검색"으로 빠졌으면 `null`)
+`Alert`: `{"id": 5, "case_id": 7, "candidate_id": 31, "case_title": "...", "score": 0.80, "sighting": Sighting, "created_at": "...", "seen": false}` (알림 = 후보에 새로 붙은 목격 연결, `id` = 그 연결 id, `candidate_id` = 붙은 후보)
 
 - 응답 세부 규칙
-  - 수색(Case)·후보·알림은 **만든 사람과 관리자만** 조회·수정(rerank, close, confirm) 가능. 다른 searcher의 수색은 목록에 안 보이고 접근 시 404
+  - 수색(Case)·후보·알림은 **만든 사람과 관리자만** 조회·수정(close, confirm) 가능. 다른 searcher의 수색은 목록에 안 보이고 접근 시 404
   - 점수: 목격 기록마다 `S = W_ATTR·속성 + W_IMG·외형` (0~1 절대값, 값은 서버 `settings.SEARCH_CONFIG`). 외형 = cos(검색어, 크롭 이미지)를 고정 구간 `[COS_LO, COS_HI]`로 0~1로 바꾼 값(밖은 자름). 검색어에 지정한 속성이 하나도 없으면 S = 외형
   - Candidate: `score` = 묶음 최고 S, `attr_score`·`emb_score` = 그 기록의 속성·외형 점수
   - 후보 최소 점수: 묶음 최고 S가 `MIN_SCORE` 미만이면 후보에서 뺀다. `emb_status`가 `ready`인데 `candidates`가 빈 배열이면 = **"유사 후보 없음"** (앱은 그렇게 표시). `pending`이면 아직 랭킹 전("임베딩 대기")
   - 후보 수 상한은 없다: 최고 S ≥ `MIN_SCORE`인 묶음을 전부 점수순(`rank`)으로 준다
-  - 새 목격 → 후보 배정: 진행 중이고 검색어 임베딩이 있는(`ready`) 수색마다, 후보 범위 안이고 S ≥ `MIN_SCORE`면 점수 높은 후보부터 같은 사람 규칙(랭킹과 같음)으로 붙여 보고, 붙을 후보가 없으면 새 후보를 만든다. 순위는 점수순으로 다시 매긴다. "다시 검색"(rerank)은 처음부터 다시 묶는다
-  - 새 목격 알림: 위 배정과 함께, 그 기록의 S ≥ `ALERT_SCORE`면 알림. Alert `score` = S. `ALERT_SCORE` ≥ `MIN_SCORE`라 알림이 온 기록은 항상 후보 목록에 있다. 끝난 수색에는 새 알림이 생기지 않고 목록에도 안 나옴
+  - 새 목격 → 후보 배정: 진행 중이고 검색어 임베딩이 있는(`ready`) 수색마다, 후보 범위 안이고 S ≥ `MIN_SCORE`면 점수 높은 후보부터 같은 사람 규칙(랭킹과 같음)으로 붙여 보고, 붙을 후보가 없으면 새 후보를 만든다. 순위는 점수순으로 다시 매긴다. 처음부터 다시 묶는 "다시 검색"은 없다
+  - 새 목격 알림 = 위 배정으로 **새로 붙은 연결**(서버 `CandidateSighting.live`, 기준은 `MIN_SCORE` 하나). Alert `id` = 그 연결 id, `score` = 그 기록의 S. 그래서 알림이 온 기록은 항상 후보 목록에 있다. 이미 붙어 있던 기록(긴 트랙 재전송)은 점수만 갱신하고 알림은 한 번만. 끝난 수색에는 새 알림이 생기지 않고 목록에도 안 나옴
   - 같은 사람 규칙(묶기·배정 공통): 묶음 평균 사진과 코사인 ≥ `SAME_PERSON_COS`, 묶음의 모든 기록과 VLM 속성 일치도 ≥ `SAME_PERSON_ATTR`, 모든 기록과 이동 가능(같은 카메라에서 시간이 겹치는 두 트랙은 다른 사람, 다른 카메라는 거리 ≤ `V_MAX`·`V_SLACK`·두 트랙 사이 빈 시간 + `D_SLACK_M`)
   - `GET /api/me/`: 그룹이 없는 로그인 사용자는 `role: null`
   - `GET /api/map/`: 지도가 아직 없으면 404
@@ -251,7 +250,7 @@ dataset/<scenario_id>/
   - 후보 범위(랭킹·알림 공통) = **시간 조건만**: `t_best ≥ missing_time − TIME_MARGIN_MIN`(30분). `missing_time`이 없으면 모든 기록. 마지막 위치·수색 반경은 없음
   - `POST /api/candidates/{id}/confirm/`("이 사람 맞음") = 그 후보를 실종자로 표시하고 수색을 발견으로 끝냄. 동선은 검색 때 그대로(기록을 더하지 않음)
   - `POST /api/cases/{id}/close/` = 찾지 못하고 끝냄(`closed`). `found`는 confirm으로만
-  - 끝난 수색에 rerank·close·confirm·임베딩 제출 → 400 `{"detail": "이미 끝난 수색입니다 …"}`. 검색어 임베딩이 없는 수색에 rerank → 400 `{"detail": "검색어 임베딩이 아직 없습니다 …"}`
+  - 끝난 수색에 close·confirm·임베딩 제출 → 400 `{"detail": "이미 끝난 수색입니다 …"}`
   - 어휘에 없는 속성 값, 등록 안 된 `camera_id`는 400
 - 평가용 에지 실행은 `edge_id`를 시연용과 다르게 준다 (예: 파일 모드 평가 `edge-eval-S1`, RTSP 시연 `edge-1`). 파일 모드 시각은 시나리오 시각(2026-12-05 14:00~)이라 시연 기록과 섞일 수 있으므로 평가는 `edge_id`로 거른다.
 - 평가 실행 사이 초기화: `python manage.py clear_sightings [--edge-id <id>] [--with-cases]` (목격 기록·이미지 삭제, 옵션으로 수색 사건·후보·알림까지)

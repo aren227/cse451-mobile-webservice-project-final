@@ -16,7 +16,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from . import services
-from .models import Camera, Candidate, CaseAlert, MapInfo, SearchCase, Sighting
+from .models import Camera, Candidate, CandidateSighting, MapInfo, SearchCase, Sighting
 from .pagination import StandardPagination
 from .permissions import IsAdmin, IsDevice, IsSearcher, is_admin, role_of
 from .serializers import (CameraSerializer, CaseCreateSerializer, EmbeddingSerializer,
@@ -53,7 +53,7 @@ def my_candidates(user):
 
 
 def require_active(case):
-    """발견·종료된 수색은 읽기만 가능 (rerank·close·confirm·임베딩 제출은 400)"""
+    """발견·종료된 수색은 읽기만 가능 (close·confirm·임베딩 제출은 400)"""
     if case.status != 'active':
         raise ValidationError({'detail': '이미 끝난 수색입니다 (발견·종료된 수색은 바꿀 수 없습니다).'})
 
@@ -199,7 +199,7 @@ class SightingListView(generics.ListAPIView):
         if track is not None:
             # 긴 트랙: 같은 track_id 재전송 → 기존 기록 갱신 (id 유지)
             services.upsert_track(track, d)
-            services.on_new_sighting(track)  # 이미 후보에 있으면 점수만 갱신, 같은 (수색, 기록) 알림은 한 번만
+            services.on_new_sighting(track)  # 이미 후보에 있으면 점수만 갱신 (알림은 한 번만)
             return Response(sighting_json(track, request), status=status.HTTP_200_OK)
         services.on_new_sighting(s)
         return Response(sighting_json(s, request), status=status.HTTP_201_CREATED)
@@ -260,20 +260,6 @@ class CaseDetailView(APIView):
 
     def get(self, request, pk):
         case = get_object_or_404(my_cases(request.user), pk=pk)
-        return Response(case_json(case, request, with_candidates=True))
-
-
-class CaseRerankView(APIView):
-    """그 사이 새로 들어온 목격까지 넣어 다시 랭킹 (검색어 임베딩이 있어야 함)"""
-    permission_classes = [IsSearcher]
-
-    def post(self, request, pk):
-        case = get_object_or_404(my_cases(request.user), pk=pk)
-        require_active(case)
-        if not case.query_emb:
-            return Response({'detail': '검색어 임베딩이 아직 없습니다. 에지가 켜져 있어야 검색 결과가 나옵니다.'},
-                            status=status.HTTP_400_BAD_REQUEST)
-        services.rank_case(case)
         return Response(case_json(case, request, with_candidates=True))
 
 
@@ -339,8 +325,10 @@ class CandidateConfirmView(APIView):
 # ---------------------------------------------------------------- 알림
 
 def my_alerts(user):
-    qs = CaseAlert.objects.filter(case__status='active').select_related('case', 'sighting__camera')
-    return qs if is_admin(user) else qs.filter(case__created_by=user)
+    """알림 = 진행 중인 수색의 후보에 실시간으로 붙은 목격 연결(live)"""
+    qs = CandidateSighting.objects.filter(live=True, candidate__case__status='active').select_related(
+        'candidate__case', 'sighting__camera')
+    return qs if is_admin(user) else qs.filter(candidate__case__created_by=user)
 
 
 class AlertListView(APIView):
@@ -358,8 +346,7 @@ class AlertListView(APIView):
                 return Response({'since_id': ['정수가 필요합니다.']}, status=status.HTTP_400_BAD_REQUEST)
         # 너무 많으면 최근 LIMIT개만 (id 오름차순 유지)
         alerts = list(qs.order_by('-id')[:self.LIMIT])[::-1]
-        cand = services.alert_candidates(alerts)
-        return Response([alert_json(a, request, cand.get(a.pk)) for a in alerts])
+        return Response([alert_json(a, request) for a in alerts])
 
 
 class AlertSeenView(APIView):
@@ -369,4 +356,4 @@ class AlertSeenView(APIView):
         alert = get_object_or_404(my_alerts(request.user), pk=pk)
         alert.seen = True
         alert.save(update_fields=['seen'])
-        return Response(alert_json(alert, request, services.alert_candidates([alert]).get(alert.pk)))
+        return Response(alert_json(alert, request))
