@@ -47,6 +47,10 @@ public class PersonDetailActivity extends BaseActivity {
         setContent(R.layout.activity_person_detail, "인물 상세", true);
         caseId = getIntent().getIntExtra(CandidatesActivity.EXTRA_CASE_ID, -1);
         candId = getIntent().getIntExtra(EXTRA_CANDIDATE_ID, -1);
+        int alertId = getIntent().getIntExtra(CandidatesActivity.EXTRA_ALERT_ID, -1);
+        if (alertId >= 0) {  // 알림을 눌러 열었을 때
+            CandidatesActivity.markSeen(this, alertId);
+        }
         mapView = findViewById(R.id.route_map);
         textSummary = findViewById(R.id.text_summary);
         chips = findViewById(R.id.chips);

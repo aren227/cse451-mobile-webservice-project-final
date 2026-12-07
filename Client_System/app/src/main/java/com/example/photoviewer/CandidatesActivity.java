@@ -1,5 +1,6 @@
 package com.example.photoviewer;
 
+import android.content.Context;
 import android.content.Intent;
 import android.os.Bundle;
 import android.os.Handler;
@@ -28,6 +29,7 @@ public class CandidatesActivity extends BaseActivity {
     static final String EXTRA_CASE_ID = "case_id";
     static final String EXTRA_ALERT_ID = "alert_id";  // 알림을 눌러 열었을 때
     private static final long PENDING_RELOAD_MS = 3000;
+    private static final long LIVE_RELOAD_MS = 10000;  // 진행 중 수색: 새 목격이 후보에 붙거나 새 후보가 생기므로
 
     private int caseId;
     private Models.SearchCase searchCase;
@@ -67,6 +69,14 @@ public class CandidatesActivity extends BaseActivity {
             markSeen(this, alertId);
             intent.removeExtra(EXTRA_ALERT_ID);
         }
+    }
+
+    /** 알림을 눌렀을 때 열 화면: 그 기록이 들어간 후보(인물 상세), 후보가 없으면("다시 검색"으로 빠짐) 후보 목록 */
+    static Intent alertIntent(Context c, Models.Alert a) {
+        Intent i = a.candidateId == null
+                ? new Intent(c, CandidatesActivity.class)
+                : new Intent(c, PersonDetailActivity.class).putExtra(PersonDetailActivity.EXTRA_CANDIDATE_ID, a.candidateId);
+        return i.putExtra(EXTRA_CASE_ID, a.caseId).putExtra(EXTRA_ALERT_ID, a.id);
     }
 
     /** POST /api/alerts/{id}/seen/ (실패해도 화면에는 영향 없음) */
@@ -137,9 +147,9 @@ public class CandidatesActivity extends BaseActivity {
             textStatus.setVisibility(View.GONE);
         }
         invalidateOptionsMenu();
-        // 임베딩이 아직이면 에지가 보낼 때까지 자동 새로고침
-        if (resumed && active && !ready) {
-            handler.postDelayed(reload, PENDING_RELOAD_MS);
+        // 자동 새로고침: 임베딩이 아직이면 에지가 보낼 때까지 3초마다, 진행 중이면 새 목격 반영을 위해 10초마다
+        if (resumed && active) {
+            handler.postDelayed(reload, ready ? LIVE_RELOAD_MS : PENDING_RELOAD_MS);
         }
     }
 

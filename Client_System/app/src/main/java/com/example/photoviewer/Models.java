@@ -194,6 +194,7 @@ final class Models {
     /** Alert (진행 중인 수색의 새 목격 알림) */
     static final class Alert {
         final int id, caseId;
+        final Integer candidateId;  // 이 기록이 들어간 후보 ("다시 검색"으로 빠졌으면 null)
         final String caseTitle;
         final double score;
         final Sighting sighting;  // 서버는 항상 주지만 없으면 null
@@ -202,6 +203,7 @@ final class Models {
         private Alert(JSONObject o) {
             id = o.optInt("id");
             caseId = o.optInt("case_id");
+            candidateId = o.isNull("candidate_id") ? null : o.optInt("candidate_id");
             caseTitle = o.optString("case_title");
             score = o.optDouble("score");
             sighting = Sighting.from(o.optJSONObject("sighting"));

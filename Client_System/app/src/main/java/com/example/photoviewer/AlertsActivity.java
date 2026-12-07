@@ -1,6 +1,5 @@
 package com.example.photoviewer;
 
-import android.content.Intent;
 import android.os.Bundle;
 import android.widget.TextView;
 
@@ -27,10 +26,7 @@ public class AlertsActivity extends BaseActivity {
         recycler.setLayoutManager(new LinearLayoutManager(this));
         recycler.addItemDecoration(new DividerItemDecoration(this, DividerItemDecoration.VERTICAL));
         adapter = new SightingAdapter<>(rows, row -> {
-            Models.Alert a = row.data;
-            startActivity(new Intent(this, CandidatesActivity.class)
-                    .putExtra(CandidatesActivity.EXTRA_CASE_ID, a.caseId)
-                    .putExtra(CandidatesActivity.EXTRA_ALERT_ID, a.id));
+            startActivity(CandidatesActivity.alertIntent(this, row.data));  // 그 기록이 들어간 인물 화면
         });
         recycler.setAdapter(adapter);
     }
