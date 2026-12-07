@@ -9,8 +9,6 @@ import android.widget.EditText;
 import android.widget.ProgressBar;
 import android.widget.TextView;
 
-import org.json.JSONObject;
-
 import java.util.Arrays;
 import java.util.List;
 
@@ -62,10 +60,9 @@ public class LoginActivity extends BaseActivity {
         }
         setBusy(true);
         ApiClient.async(this, () -> {
-            JSONObject body = new JSONObject().put("username", username).put("password", password);
-            String token = new JSONObject(ApiClient.send(server + "/api-token-auth/", "POST", body, null)).getString("token");
-            JSONObject me = new JSONObject(ApiClient.send(server + "/api/me/", "GET", null, token));
-            return new String[]{token, ApiClient.str(me, "role")};
+            String token = ApiClient.login(server, username, password);
+            Models.Me me = ApiClient.me(server, token);
+            return new String[]{token, me.role};
         }, r -> {
             setBusy(false);
             String role = r[1];

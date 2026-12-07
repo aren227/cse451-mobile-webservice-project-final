@@ -10,7 +10,7 @@ import androidx.core.content.ContextCompat;
 import com.google.android.material.chip.Chip;
 import com.google.android.material.chip.ChipGroup;
 
-import org.json.JSONObject;
+import java.util.Map;
 
 /** 화면 공용: 시각·점수 표시, 속성 칩 */
 final class Ui {
@@ -81,18 +81,19 @@ final class Ui {
      * matched_attrs → 칩. 검색한 값을 이름으로 쓰고, 부분 일치·불일치면 목격 값도 붙임.
      * 일치 = 초록, 부분 일치 = 노랑, 불일치 = 회색(취소선), 알 수 없음 = 테두리만
      */
-    static void bindAttrChips(ChipGroup group, JSONObject query, JSONObject matched, JSONObject seen) {
+    static void bindAttrChips(ChipGroup group, Map<String, String> query, Map<String, String> matched,
+                              Map<String, String> seen) {
         group.removeAllViews();
         if (matched == null) {
             return;
         }
         for (String f : Vocab.FIELDS) {
-            String state = ApiClient.str(matched, f);
+            String state = matched.get(f);
             if (state == null) {
                 continue;  // 검색어에 지정되지 않은 필드
             }
-            String label = Vocab.chipLabel(f, ApiClient.str(query, f));
-            String seenValue = ApiClient.str(seen, f);
+            String label = Vocab.chipLabel(f, query == null ? null : query.get(f));
+            String seenValue = seen == null ? null : seen.get(f);
             if (("partial".equals(state) || "mismatch".equals(state)) && seenValue != null) {
                 label += " → " + Vocab.shortKo(f, seenValue);
             } else if ("unknown".equals(state)) {

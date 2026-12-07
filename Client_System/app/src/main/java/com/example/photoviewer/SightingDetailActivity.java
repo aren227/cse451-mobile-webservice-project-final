@@ -1,14 +1,12 @@
 package com.example.photoviewer;
 
 import android.os.Bundle;
+import android.text.TextUtils;
 import android.widget.ImageView;
 import android.widget.TextView;
 
-import org.json.JSONArray;
-import org.json.JSONException;
-import org.json.JSONObject;
-
 import java.util.Locale;
+import java.util.Map;
 
 /**
  * 목격 기록 상세: 전체 프레임(에지가 bbox를 그려 보낸 사진) + 크롭 + 카메라·시각 + 인상착의.
@@ -24,11 +22,11 @@ public class SightingDetailActivity extends BaseActivity {
         int id = -1;
         String json = getIntent().getStringExtra(EXTRA_SIGHTING);
         if (json != null) {  // 목록에서 넘겨준 값을 먼저 보여 줌 (자리 표시)
-            try {
-                JSONObject s = new JSONObject(json);
-                id = s.optInt("id", id);
+            Models.Sighting s = Models.Sighting.parse(json);  // 읽지 못하면 null
+            if (s != null) {
+                id = s.id;
                 bind(s);
-            } catch (JSONException e) {
+            } else {
                 toast("목격 기록을 읽지 못했습니다");
             }
         }
@@ -39,37 +37,36 @@ public class SightingDetailActivity extends BaseActivity {
         int sightingId = id;
         ApiClient.async(this, () -> {
             Vocab.ensure(this);
-            return ApiClient.getObject(this, "/api/sightings/" + sightingId + "/");
+            return ApiClient.sighting(this, sightingId);
         }, this::bind);
     }
 
-    private void bind(JSONObject s) {
-        JSONObject cam = s.optJSONObject("camera");
-        setTitleText("목격 기록 #" + s.optInt("id"));
-        ApiClient.loadImage(findViewById(R.id.image_frame), ApiClient.str(s, "frame_image_url"), 1080);
+    private void bind(Models.Sighting s) {
+        Models.Camera cam = s.camera;
+        setTitleText("목격 기록 #" + s.id);
+        ApiClient.loadImage(findViewById(R.id.image_frame), s.frameImageUrl, 1080);
         ImageView crop = findViewById(R.id.image_crop);
-        ApiClient.loadImage(crop, ApiClient.str(s, "image_url"), 256);
+        ApiClient.loadImage(crop, s.imageUrl, 256);
 
-        JSONArray items = s.optJSONArray("yolo_items");
         String info = String.format(Locale.US, "트랙: %s\n카메라: %s (%s)\n베스트샷: %s\n구간: %s ~ %s\n에지: %s\n품질: %s\nYOLO 물체: %s",
-                s.optString("track_id"), cam == null ? "-" : cam.optString("name"), cam == null ? "-" : cam.optString("id"),
-                Ui.time(ApiClient.str(s, "t_best")), Ui.clock(ApiClient.str(s, "t_start")), Ui.clock(ApiClient.str(s, "t_end")),
-                s.optString("edge_id"),
-                s.isNull("quality") ? "-" : Ui.pct(s.optDouble("quality")),
-                items == null || items.length() == 0 ? "없음" : ApiClient.join(items));
+                s.trackId, cam == null ? "-" : cam.name, cam == null ? "-" : cam.id,
+                Ui.time(s.tBest), Ui.clock(s.tStart), Ui.clock(s.tEnd),
+                s.edgeId,
+                s.quality == null ? "-" : Ui.pct(s.quality),
+                s.yoloItems.isEmpty() ? "없음" : TextUtils.join(", ", s.yoloItems));
         ((TextView) findViewById(R.id.text_info)).setText(info);
 
-        JSONObject attrs = s.optJSONObject("attributes");
+        Map<String, String> attrs = s.attributes;
         StringBuilder sb = new StringBuilder();
         for (String f : Vocab.FIELDS) {
             if (sb.length() > 0) {
                 sb.append('\n');
             }
-            sb.append(Vocab.fieldKo(f)).append(": ").append(Vocab.valueKo(f, ApiClient.str(attrs, f)));
+            sb.append(Vocab.fieldKo(f)).append(": ").append(Vocab.valueKo(f, attrs == null ? null : attrs.get(f)));
         }
         ((TextView) findViewById(R.id.text_attrs)).setText(sb);
-        String desc = ApiClient.str(s, "description_ko");
-        String en = ApiClient.str(s, "sentence_en");
+        String desc = s.descriptionKo;
+        String en = s.sentenceEn;
         ((TextView) findViewById(R.id.text_desc)).setText((desc == null || desc.isEmpty() ? "" : desc + "\n\n")
                 + (en == null ? "" : en));
     }

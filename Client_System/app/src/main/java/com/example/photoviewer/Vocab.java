@@ -10,6 +10,7 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Map;
 
 /** 인상착의 어휘 (GET /api/vocab/ = common/attributes.json). 화면 표시용 한글 이름을 여기서 만든다 */
 final class Vocab {
@@ -26,7 +27,7 @@ final class Vocab {
     /** 처음 한 번 서버에서 받아 둠 (백그라운드 스레드에서 호출) */
     static synchronized JSONObject ensure(Context c) throws IOException, JSONException {
         if (vocab == null) {
-            vocab = ApiClient.getObject(c, "/api/vocab/");
+            vocab = ApiClient.vocab(c);
         }
         return vocab;
     }
@@ -111,28 +112,28 @@ final class Vocab {
     }
 
     /** 속성 → 한 줄 요약 ("회색 패딩 · 검정 긴바지 · 지팡이 · 노년 남성") */
-    static String describe(JSONObject attrs) {
+    static String describe(Map<String, String> attrs) {
         if (attrs == null) {
             return "";
         }
         List<String> parts = new ArrayList<>();
         String[][] garments = {{"top_color", "top_type"}, {"bottom_color", "bottom_type"}};
         for (String[] g : garments) {
-            String c = ApiClient.str(attrs, g[0]);
-            String t = ApiClient.str(attrs, g[1]);
+            String c = attrs.get(g[0]);
+            String t = attrs.get(g[1]);
             String s = (known(c) ? shortKo(g[0], c) + " " : "") + (known(t) ? shortKo(g[1], t) : (known(c) ? fieldKo(g[1]).replace(" 종류", "") : ""));
             if (!s.trim().isEmpty()) {
                 parts.add(s.trim());
             }
         }
         for (String f : new String[]{"hat", "bag", "carry"}) {
-            String v = ApiClient.str(attrs, f);
+            String v = attrs.get(f);
             if (known(v) && !"none".equals(v)) {
                 parts.add(shortKo(f, v));
             }
         }
-        String age = ApiClient.str(attrs, "age_group");
-        String gender = ApiClient.str(attrs, "gender");
+        String age = attrs.get("age_group");
+        String gender = attrs.get("gender");
         String who = ((known(age) ? shortKo("age_group", age) + " " : "") + (known(gender) ? shortKo("gender", gender) : "")).trim();
         if (!who.isEmpty()) {
             parts.add(who);

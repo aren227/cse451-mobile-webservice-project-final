@@ -12,16 +12,16 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import java.util.List;
 
-/** 사진 + 세 줄 글자 목록 (목격 기록 목록, 알림 목록 공용) */
-public class SightingAdapter extends RecyclerView.Adapter<SightingAdapter.Holder> {
+/** 사진 + 세 줄 글자 목록 (목격 기록 목록, 알림 목록 공용). T = 행에 붙여 둘 모델 (Sighting 또는 Alert) */
+public class SightingAdapter<T> extends RecyclerView.Adapter<SightingAdapter.Holder> {
 
-    /** 한 행: 사진 주소, 제목, 설명, 부가 정보, 굵게(안 본 알림) */
-    static class Row {
+    /** 한 행: 사진 주소, 제목, 설명, 부가 정보, 굵게(안 본 알림), 눌렀을 때 쓸 모델 */
+    static class Row<T> {
         final String imageUrl, title, sub, meta;
         final boolean bold;
-        final Object data;
+        final T data;
 
-        Row(String imageUrl, String title, String sub, String meta, boolean bold, Object data) {
+        Row(String imageUrl, String title, String sub, String meta, boolean bold, T data) {
             this.imageUrl = imageUrl;
             this.title = title;
             this.sub = sub;
@@ -31,14 +31,14 @@ public class SightingAdapter extends RecyclerView.Adapter<SightingAdapter.Holder
         }
     }
 
-    interface OnRowClick {
-        void onClick(Row row);
+    interface OnRowClick<T> {
+        void onClick(Row<T> row);
     }
 
-    private final List<Row> rows;
-    private final OnRowClick listener;
+    private final List<Row<T>> rows;
+    private final OnRowClick<T> listener;
 
-    SightingAdapter(List<Row> rows, OnRowClick listener) {
+    SightingAdapter(List<Row<T>> rows, OnRowClick<T> listener) {
         this.rows = rows;
         this.listener = listener;
     }
@@ -51,7 +51,7 @@ public class SightingAdapter extends RecyclerView.Adapter<SightingAdapter.Holder
 
     @Override
     public void onBindViewHolder(@NonNull Holder h, int position) {
-        Row r = rows.get(position);
+        Row<T> r = rows.get(position);
         ApiClient.loadImage(h.thumb, r.imageUrl, 192);
         h.title.setText(r.title);
         h.title.setTypeface(null, r.bold ? Typeface.BOLD : Typeface.NORMAL);

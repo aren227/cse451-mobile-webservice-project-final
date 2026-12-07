@@ -26,6 +26,8 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.Iterator;
+import java.util.List;
+import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -138,7 +140,7 @@ final class ApiClient {
     // ---------------------------------------------------------------- HTTP
 
     /** JSON 요청 한 번. body가 있으면 JSON으로 보냄. 4xx/5xx는 ApiException */
-    static String send(String fullUrl, String method, JSONObject body, String token) throws IOException {
+    private static String send(String fullUrl, String method, JSONObject body, String token) throws IOException {
         HttpURLConnection conn = (HttpURLConnection) new URL(fullUrl).openConnection();
         try {
             conn.setRequestMethod(method);
@@ -167,20 +169,20 @@ final class ApiClient {
         }
     }
 
-    static String request(Context c, String method, String path, JSONObject body) throws IOException {
+    private static String request(Context c, String method, String path, JSONObject body) throws IOException {
         String u = url(c, path);
         return send(u, method, body, ourServer(c, u) ? token(c) : null);
     }
 
-    static JSONObject getObject(Context c, String path) throws IOException, JSONException {
+    private static JSONObject getObject(Context c, String path) throws IOException, JSONException {
         return new JSONObject(request(c, "GET", path, null));
     }
 
-    static JSONArray getArray(Context c, String path) throws IOException, JSONException {
+    private static JSONArray getArray(Context c, String path) throws IOException, JSONException {
         return new JSONArray(request(c, "GET", path, null));
     }
 
-    static JSONObject post(Context c, String path, JSONObject body) throws IOException, JSONException {
+    private static JSONObject post(Context c, String path, JSONObject body) throws IOException, JSONException {
         return new JSONObject(request(c, "POST", path, body != null ? body : new JSONObject()));
     }
 
@@ -211,6 +213,18 @@ final class ApiClient {
         return "HTTP " + code;
     }
 
+    /** ["a","b"] → "a, b" */
+    private static String join(JSONArray arr) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; arr != null && i < arr.length(); i++) {
+            if (sb.length() > 0) {
+                sb.append(", ");
+            }
+            sb.append(arr.opt(i));
+        }
+        return sb.toString();
+    }
+
     static String message(Exception e) {
         if (e instanceof ApiException) {
             return e.getMessage();
@@ -222,6 +236,122 @@ final class ApiClient {
             return "응답 형식이 올바르지 않습니다";
         }
         return String.valueOf(e);
+    }
+
+    // ---------------------------------------------------------------- API (화면은 이 메서드만 부름. 응답 JSON → Models)
+
+    /** POST /api-token-auth/ → 토큰. 아직 저장 전이라 입력한 서버 주소로 직접 보냄 */
+    static String login(String server, String username, String password) throws IOException, JSONException {
+        JSONObject body = new JSONObject().put("username", username).put("password", password);
+        return new JSONObject(send(server + "/api-token-auth/", "POST", body, null)).getString("token");
+    }
+
+    /** GET /api/me/ (역할 확인). 토큰도 아직 저장 전이라 직접 넘김 */
+    static Models.Me me(String server, String token) throws IOException, JSONException {
+        return Models.Me.from(new JSONObject(send(server + "/api/me/", "GET", null, token)));
+    }
+
+    /** GET /api/vocab/ (어휘 표는 Vocab이 JSON 그대로 찾아 씀) */
+    static JSONObject vocab(Context c) throws IOException, JSONException {
+        return getObject(c, "/api/vocab/");
+    }
+
+    /** GET /api/cameras/ */
+    static List<Models.Camera> cameras(Context c) throws IOException, JSONException {
+        return Models.Camera.list(getArray(c, "/api/cameras/"));
+    }
+
+    /** GET /api/map/ (지도·카메라 좌표). 서버에 지도가 없으면(404) null */
+    static Models.MapInfo map(Context c) throws IOException, JSONException {
+        try {
+            return Models.MapInfo.from(getObject(c, "/api/map/"));
+        } catch (ApiException e) {
+            if (e.code == 404) {
+                return null;
+            }
+            throw e;
+        }
+    }
+
+    /** 목격 기록 첫 페이지 주소 (cameraId가 null이면 전체 카메라) */
+    static String sightingsPath(String cameraId, int pageSize) {
+        return "/api/sightings/?page_size=" + pageSize + (cameraId != null ? "&camera=" + cameraId : "");
+    }
+
+    /** GET 목격 기록 한 페이지. pageUrl = sightingsPath(…) 또는 앞 페이지의 next 주소 */
+    static Models.Page<Models.Sighting> sightings(Context c, String pageUrl) throws IOException, JSONException {
+        return Models.Page.from(getObject(c, pageUrl), Models.Sighting::from);
+    }
+
+    /** GET /api/sightings/{id}/ */
+    static Models.Sighting sighting(Context c, int id) throws IOException, JSONException {
+        return Models.Sighting.from(getObject(c, "/api/sightings/" + id + "/"));
+    }
+
+    /** GET /api/cases/?status= (쉼표로 여러 개: "found,closed"). 목록에는 후보가 없음 */
+    static Models.Page<Models.SearchCase> cases(Context c, String status, int pageSize) throws IOException, JSONException {
+        return Models.Page.from(getObject(c, "/api/cases/?status=" + status + "&page_size=" + pageSize), Models.SearchCase::from);
+    }
+
+    /** GET /api/cases/{id}/ (후보 포함) */
+    static Models.SearchCase caseDetail(Context c, int caseId) throws IOException, JSONException {
+        return Models.SearchCase.from(getObject(c, "/api/cases/" + caseId + "/"));
+    }
+
+    /**
+     * POST /api/cases/ (수색 생성). queryAttrs 값이 null = 미지정.
+     * 제목이 비면 보내지 않음(서버 기본 제목), 실종 시각도 null이면 보내지 않음
+     */
+    static Models.SearchCase createCase(Context c, String title, Map<String, String> queryAttrs, String missingTime)
+            throws IOException, JSONException {
+        JSONObject attrs = new JSONObject();
+        for (Map.Entry<String, String> e : queryAttrs.entrySet()) {
+            attrs.put(e.getKey(), e.getValue() == null ? JSONObject.NULL : e.getValue());
+        }
+        JSONObject body = new JSONObject();
+        if (!title.isEmpty()) {
+            body.put("title", title);
+        }
+        body.put("query_attrs", attrs);
+        if (missingTime != null) {
+            body.put("missing_time", missingTime);
+        }
+        return Models.SearchCase.from(post(c, "/api/cases/", body));
+    }
+
+    /** POST /api/cases/{id}/rerank/ (그 사이 들어온 목격까지 다시 순위) */
+    static Models.SearchCase rerank(Context c, int caseId) throws IOException, JSONException {
+        return Models.SearchCase.from(post(c, "/api/cases/" + caseId + "/rerank/", null));
+    }
+
+    /** POST /api/cases/{id}/close/ (찾지 못하고 종료) */
+    static Models.SearchCase closeCase(Context c, int caseId) throws IOException, JSONException {
+        return Models.SearchCase.from(post(c, "/api/cases/" + caseId + "/close/", null));
+    }
+
+    /** POST /api/candidates/{id}/confirm/ ("이 사람 맞음" → 발견으로 종료) */
+    static Models.SearchCase confirmCandidate(Context c, int candidateId) throws IOException, JSONException {
+        return Models.SearchCase.from(post(c, "/api/candidates/" + candidateId + "/confirm/", null));
+    }
+
+    /** GET /api/candidates/{id}/route/ (시간순 동선) */
+    static Models.Route route(Context c, int candidateId) throws IOException, JSONException {
+        return Models.Route.from(getObject(c, "/api/candidates/" + candidateId + "/route/"));
+    }
+
+    /** GET /api/alerts/ (진행 중인 내 수색의 알림 전체, id 오름차순) */
+    static List<Models.Alert> alerts(Context c) throws IOException, JSONException {
+        return Models.Alert.list(getArray(c, "/api/alerts/"));
+    }
+
+    /** GET /api/alerts/?since_id= (그 id 다음 알림만, 백그라운드 폴링용) */
+    static List<Models.Alert> alertsSince(Context c, long sinceId) throws IOException, JSONException {
+        return Models.Alert.list(getArray(c, "/api/alerts/?since_id=" + sinceId));
+    }
+
+    /** POST /api/alerts/{id}/seen/ (확인 처리) */
+    static Models.Alert markAlertSeen(Context c, int alertId) throws IOException, JSONException {
+        return Models.Alert.from(post(c, "/api/alerts/" + alertId + "/seen/", null));
     }
 
     // ---------------------------------------------------------------- 백그라운드 실행
@@ -261,32 +391,6 @@ final class ApiClient {
                 });
             }
         });
-    }
-
-    // ---------------------------------------------------------------- JSON (null 값은 org.json이 "null" 문자열로 주므로 직접 처리)
-
-    static String str(JSONObject o, String key) {
-        return o == null || o.isNull(key) ? null : o.optString(key, null);
-    }
-
-    static JSONObject obj(JSONObject o, String key) {
-        return o == null || o.isNull(key) ? null : o.optJSONObject(key);
-    }
-
-    static boolean has(JSONObject o, String key) {
-        return o != null && o.has(key) && !o.isNull(key);
-    }
-
-    /** ["a","b"] → "a, b" */
-    static String join(JSONArray arr) {
-        StringBuilder sb = new StringBuilder();
-        for (int i = 0; arr != null && i < arr.length(); i++) {
-            if (sb.length() > 0) {
-                sb.append(", ");
-            }
-            sb.append(arr.opt(i));
-        }
-        return sb.toString();
     }
 
     // ---------------------------------------------------------------- 이미지
@@ -375,19 +479,5 @@ final class ApiClient {
             buffer.write(chunk, 0, n);
         }
         return buffer.toByteArray();
-    }
-
-    // ---------------------------------------------------------------- 지도
-
-    /** GET /api/map/ (지도·카메라 좌표). 서버에 지도가 없으면(404) null */
-    static JSONObject map(Context c) throws IOException, JSONException {
-        try {
-            return getObject(c, "/api/map/");
-        } catch (ApiException e) {
-            if (e.code == 404) {
-                return null;
-            }
-            throw e;
-        }
     }
 }

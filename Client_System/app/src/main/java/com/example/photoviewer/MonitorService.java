@@ -18,10 +18,8 @@ import androidx.core.app.NotificationCompat;
 import androidx.core.app.TaskStackBuilder;
 import androidx.core.content.ContextCompat;
 
-import org.json.JSONArray;
-import org.json.JSONObject;
-
 import java.io.IOException;
+import java.util.List;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -116,7 +114,7 @@ public class MonitorService extends Service {
             return;
         }
         try {
-            int active = ApiClient.getObject(this, "/api/cases/?status=active&page_size=1").optInt("count");
+            int active = ApiClient.cases(this, "active", 1).count;
             if (active == 0) {  // 진행 중인 수색이 없으면 폴링할 필요 없음
                 stopSelf();
                 return;
@@ -126,13 +124,13 @@ public class MonitorService extends Service {
             // 커서(마지막 알림 id)가 없으면 since_id=0 → 최근 FIRST_MAX건 중 안 본 것만 표시, 그 뒤로는 마지막 id 이후만
             boolean first = !prefs.contains("last_alert_id");
             long since = prefs.getLong("last_alert_id", 0);
-            JSONArray alerts = ApiClient.getArray(this, "/api/alerts/?since_id=" + since);
-            for (int i = 0; i < alerts.length(); i++) {
-                JSONObject a = alerts.getJSONObject(i);
-                if (!a.optBoolean("seen") && (!first || i >= alerts.length() - FIRST_MAX)) {
+            List<Models.Alert> alerts = ApiClient.alertsSince(this, since);
+            for (int i = 0; i < alerts.size(); i++) {
+                Models.Alert a = alerts.get(i);
+                if (!a.seen && (!first || i >= alerts.size() - FIRST_MAX)) {
                     notifyAlert(a);
                 }
-                since = Math.max(since, a.optLong("id"));
+                since = Math.max(since, a.id);
             }
             prefs.edit().putLong("last_alert_id", since).apply();
         } catch (ApiClient.ApiException e) {
@@ -145,24 +143,24 @@ public class MonitorService extends Service {
         }
     }
 
-    private void notifyAlert(JSONObject a) {
-        int alertId = a.optInt("id");
-        int caseId = a.optInt("case_id");
-        JSONObject s = a.optJSONObject("sighting");
-        JSONObject cam = s == null ? null : s.optJSONObject("camera");
+    private void notifyAlert(Models.Alert a) {
+        int alertId = a.id;
+        int caseId = a.caseId;
+        Models.Sighting s = a.sighting;
+        Models.Camera cam = s == null ? null : s.camera;
         Bitmap crop = null, frame = null;
         try {  // 크롭은 큰 아이콘, 전체 프레임은 펼친 사진
-            if (ApiClient.has(s, "image_url")) {
-                crop = ApiClient.loadBitmap(this, s.getString("image_url"), 256);
+            if (s != null && s.imageUrl != null) {
+                crop = ApiClient.loadBitmap(this, s.imageUrl, 256);
             }
-            if (ApiClient.has(s, "frame_image_url")) {
-                frame = ApiClient.loadBitmap(this, s.getString("frame_image_url"), 640);
+            if (s != null && s.frameImageUrl != null) {
+                frame = ApiClient.loadBitmap(this, s.frameImageUrl, 640);
             }
-        } catch (IOException | org.json.JSONException e) {
+        } catch (IOException e) {
             Log.w(TAG, "image download failed", e);
         }
-        String text = (cam == null ? "-" : cam.optString("name")) + " · " + Ui.time(ApiClient.str(s, "t_best"))
-                + " · 점수 " + Ui.pct(a.optDouble("score"));
+        String text = (cam == null ? "-" : cam.name) + " · " + Ui.time(s == null ? null : s.tBest)
+                + " · 점수 " + Ui.pct(a.score);
         // 누르면: 그 수색의 후보 목록 / 뒤로 가기는 수색 목록
         Intent open = new Intent(this, CandidatesActivity.class)
                 .putExtra(CandidatesActivity.EXTRA_CASE_ID, caseId)
@@ -172,7 +170,7 @@ public class MonitorService extends Service {
                 .getPendingIntent(alertId, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         NotificationCompat.Builder b = new NotificationCompat.Builder(this, CHANNEL_ALERT)
                 .setSmallIcon(android.R.drawable.ic_dialog_alert)
-                .setContentTitle("새 목격: " + a.optString("case_title"))
+                .setContentTitle("새 목격: " + a.caseTitle)
                 .setContentText(text)
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setCategory(NotificationCompat.CATEGORY_ALARM)

@@ -23,9 +23,6 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import com.google.android.material.tabs.TabLayout;
 
-import org.json.JSONArray;
-import org.json.JSONObject;
-
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -36,7 +33,7 @@ public class MainActivity extends BaseActivity {
     private static final long REFRESH_MS = 10_000;
     private static final String EXTRA_SHOW_ENDED = "show_ended";  // 수색을 끝낸 뒤 "종료" 탭으로
 
-    private final List<JSONObject> cases = new ArrayList<>();
+    private final List<Models.SearchCase> cases = new ArrayList<>();
     private final Map<Integer, Integer> unseen = new HashMap<>();  // 수색 id → 안 본 알림 수
     private CaseAdapter adapter;
     private TabLayout tabs;
@@ -53,8 +50,8 @@ public class MainActivity extends BaseActivity {
     private ActivityResultLauncher<String> requestNotification;
 
     private static class Result {
-        JSONObject active, shown;
-        JSONArray alerts;
+        Models.Page<Models.SearchCase> active, shown;
+        List<Models.Alert> alerts;
     }
 
     @Override
@@ -157,9 +154,9 @@ public class MainActivity extends BaseActivity {
         ApiClient.async(this, () -> {
             Vocab.ensure(this);
             Result r = new Result();
-            r.active = ApiClient.getObject(this, "/api/cases/?status=active&page_size=100");
-            r.shown = closed ? ApiClient.getObject(this, "/api/cases/?status=found,closed&page_size=100") : r.active;
-            r.alerts = ApiClient.getArray(this, "/api/alerts/");
+            r.active = ApiClient.cases(this, "active", 100);
+            r.shown = closed ? ApiClient.cases(this, "found,closed", 100) : r.active;
+            r.alerts = ApiClient.alerts(this);
             return r;
         }, r -> {
             loading = false;
@@ -177,16 +174,12 @@ public class MainActivity extends BaseActivity {
 
     private void show(Result r) {
         cases.clear();
-        JSONArray results = r.shown.optJSONArray("results");
-        for (int i = 0; results != null && i < results.length(); i++) {
-            cases.add(results.optJSONObject(i));
-        }
+        cases.addAll(r.shown.items);
         unseen.clear();
         int total = 0;
-        for (int i = 0; i < r.alerts.length(); i++) {
-            JSONObject a = r.alerts.optJSONObject(i);
-            if (!a.optBoolean("seen")) {
-                int id = a.optInt("case_id");
+        for (Models.Alert a : r.alerts) {
+            if (!a.seen) {
+                int id = a.caseId;
                 unseen.put(id, unseen.containsKey(id) ? unseen.get(id) + 1 : 1);
                 total++;
             }
@@ -201,7 +194,7 @@ public class MainActivity extends BaseActivity {
             textStatus.setVisibility(View.GONE);
         }
         // 진행 중인 수색이 있으면 백그라운드 알림 폴링 시작, 없으면 중지
-        if (r.active.optInt("count") > 0) {
+        if (r.active.count > 0) {
             MonitorService.start(this);
         } else {
             MonitorService.stop(this);
@@ -256,22 +249,22 @@ public class MainActivity extends BaseActivity {
 
         @Override
         public void onBindViewHolder(@NonNull Holder h, int position) {
-            JSONObject c = cases.get(position);
-            int id = c.optInt("id");
-            String status = ApiClient.str(c, "status");
-            h.title.setText(c.optString("title"));
+            Models.SearchCase c = cases.get(position);
+            int id = c.id;
+            String status = c.status;
+            h.title.setText(c.title);
             Integer n = unseen.get(id);
             h.badge.setVisibility(n != null && n > 0 ? View.VISIBLE : View.GONE);
             h.badge.setText("새 알림 " + n);
-            h.status.setText(Ui.statusKo(status) + " · " + Ui.embKo(ApiClient.str(c, "emb_status")));
+            h.status.setText(Ui.statusKo(status) + " · " + Ui.embKo(c.embStatus));
             h.status.setTextColor(ContextCompat.getColor(MainActivity.this,
                     "active".equals(status) ? R.color.primary : "found".equals(status) ? R.color.chip_match : R.color.text_sub));
-            h.query.setText(Vocab.describe(c.optJSONObject("query_attrs")));
+            h.query.setText(Vocab.describe(c.queryAttrs));
             StringBuilder meta = new StringBuilder();
-            if (ApiClient.has(c, "missing_time")) {
-                meta.append("실종 ").append(Ui.minute(ApiClient.str(c, "missing_time"))).append(" · ");
+            if (c.missingTime != null) {
+                meta.append("실종 ").append(Ui.minute(c.missingTime)).append(" · ");
             }
-            meta.append("등록 ").append(Ui.minute(ApiClient.str(c, "created_at")));
+            meta.append("등록 ").append(Ui.minute(c.createdAt));
             h.meta.setText(meta);
             h.itemView.setOnClickListener(v -> startActivity(new Intent(MainActivity.this, CandidatesActivity.class)
                     .putExtra(CandidatesActivity.EXTRA_CASE_ID, id)));

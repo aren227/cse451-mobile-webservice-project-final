@@ -14,10 +14,8 @@ import androidx.appcompat.app.AlertDialog;
 
 import com.google.android.material.chip.ChipGroup;
 
-import org.json.JSONArray;
-import org.json.JSONObject;
-
 import java.io.IOException;
+import java.util.List;
 
 /**
  * 4. 인물 상세: RouteMapView(지도 + 카메라 + 시간순 동선 + 마지막 목격) + 시간순 목격 타임라인.
@@ -28,7 +26,7 @@ public class PersonDetailActivity extends BaseActivity {
     static final String EXTRA_CANDIDATE_ID = "candidate_id";
 
     private int caseId, candId;
-    private JSONObject caseJson;
+    private Models.SearchCase searchCase;
     private RouteMapView mapView;
     private TextView textSummary;
     private ChipGroup chips;
@@ -36,7 +34,10 @@ public class PersonDetailActivity extends BaseActivity {
     private LinearLayout timeline;
 
     private static class Data {
-        JSONObject caseJson, cand, route, map;
+        Models.SearchCase searchCase;
+        Models.Candidate cand;
+        Models.Route route;
+        Models.MapInfo map;
         Bitmap mapBitmap;
     }
 
@@ -62,24 +63,23 @@ public class PersonDetailActivity extends BaseActivity {
         ApiClient.async(this, () -> {
             Vocab.ensure(this);
             Data d = new Data();
-            d.caseJson = ApiClient.getObject(this, "/api/cases/" + caseId + "/");
-            JSONArray arr = d.caseJson.optJSONArray("candidates");
-            for (int i = 0; arr != null && i < arr.length(); i++) {
-                if (arr.getJSONObject(i).optInt("id") == candId) {
-                    d.cand = arr.getJSONObject(i);
+            d.searchCase = ApiClient.caseDetail(this, caseId);
+            for (Models.Candidate c : d.searchCase.candidates) {
+                if (c.id == candId) {
+                    d.cand = c;
                 }
             }
             if (d.cand == null) {
                 throw new IOException("후보 목록이 갱신되어 이 후보가 없습니다. 후보 목록에서 다시 고르세요.");
             }
-            d.route = ApiClient.getObject(this, "/api/candidates/" + candId + "/route/");
+            d.route = ApiClient.route(this, candId);
             d.map = ApiClient.map(this);
             if (d.map != null) {
-                d.mapBitmap = ApiClient.loadBitmap(this, d.map.getString("image_url"), 2048);
+                d.mapBitmap = ApiClient.loadBitmap(this, d.map.imageUrl, 2048);
             }
             return d;
         }, d -> {
-            caseJson = d.caseJson;
+            searchCase = d.searchCase;
             mapView.setMap(d.mapBitmap, d.map);
             bindCandidate(d.cand);
             bindRoute(d.route);
@@ -91,44 +91,43 @@ public class PersonDetailActivity extends BaseActivity {
         });
     }
 
-    private void bindCandidate(JSONObject c) {
-        boolean active = "active".equals(ApiClient.str(caseJson, "status"));
-        setTitleText("인물 상세 · " + c.optInt("rank") + "위 " + Ui.pct(c.optDouble("score"))
-                + (active ? "" : " (" + Ui.statusKo(ApiClient.str(caseJson, "status")) + ")"));
-        textSummary.setText("유사도 " + Ui.pct(c.optDouble("score")) + " (속성 " + Ui.pct(c.optDouble("attr_score"))
-                + " · 외형 " + Ui.pct(c.optDouble("emb_score")) + ") · 목격 " + c.optInt("num_sightings") + "회"
-                + (c.optBoolean("confirmed") ? " · 확인됨 (실종자)" : ""));
-        JSONObject rep = ApiClient.obj(c, "rep_sighting");
-        Ui.bindAttrChips(chips, caseJson.optJSONObject("query_attrs"), ApiClient.obj(c, "matched_attrs"),
-                rep == null ? null : rep.optJSONObject("attributes"));
+    private void bindCandidate(Models.Candidate c) {
+        boolean active = "active".equals(searchCase.status);
+        setTitleText("인물 상세 · " + c.rank + "위 " + Ui.pct(c.score)
+                + (active ? "" : " (" + Ui.statusKo(searchCase.status) + ")"));
+        textSummary.setText("유사도 " + Ui.pct(c.score) + " (속성 " + Ui.pct(c.attrScore)
+                + " · 외형 " + Ui.pct(c.embScore) + ") · 목격 " + c.numSightings + "회"
+                + (c.confirmed ? " · 확인됨 (실종자)" : ""));
+        Models.Sighting rep = c.repSighting;
+        Ui.bindAttrChips(chips, searchCase.queryAttrs, c.matchedAttrs, rep == null ? null : rep.attributes);
         btnConfirm.setVisibility(active ? View.VISIBLE : View.GONE);  // 끝난 수색은 읽기만
     }
 
-    private void bindRoute(JSONObject route) {
-        JSONArray points = route.optJSONArray("points");
+    private void bindRoute(Models.Route route) {
+        List<Models.RoutePoint> points = route.points;
         mapView.setRoute(points);
         timeline.removeAllViews();
         LayoutInflater inflater = LayoutInflater.from(this);
-        int n = points == null ? 0 : points.length();
+        int n = points.size();
         for (int i = 0; i < n; i++) {
-            JSONObject p = points.optJSONObject(i);
-            JSONObject s = p.optJSONObject("sighting");
+            Models.RoutePoint p = points.get(i);
+            Models.Sighting s = p.sighting;
             View row = inflater.inflate(R.layout.item_route_point, timeline, false);
             boolean last = i == n - 1;
             TextView num = row.findViewById(R.id.text_number);
             num.setText(String.valueOf(i + 1));
             num.setBackgroundTintList(ColorStateList.valueOf(last ? RouteMapView.COLOR_LAST : RouteMapView.COLOR_POINT));
-            ApiClient.loadImage(row.findViewById(R.id.image_crop), ApiClient.str(s, "image_url"), 256);
-            JSONObject cam = s == null ? null : s.optJSONObject("camera");
+            ApiClient.loadImage(row.findViewById(R.id.image_crop), s == null ? null : s.imageUrl, 256);
+            Models.Camera cam = s == null ? null : s.camera;
             ((TextView) row.findViewById(R.id.text_title)).setText(
-                    (cam == null ? p.optString("camera_id") : cam.optString("name") + " (" + cam.optString("id") + ")")
+                    (cam == null ? p.cameraId : cam.name + " (" + cam.id + ")")
                             + (last ? " — 마지막 목격" : ""));
-            ((TextView) row.findViewById(R.id.text_time)).setText(Ui.time(ApiClient.str(s, "t_best"))
-                    + "  (" + Ui.clock(ApiClient.str(s, "t_start")) + " ~ " + Ui.clock(ApiClient.str(s, "t_end")) + ")");
-            ((TextView) row.findViewById(R.id.text_attrs)).setText(Vocab.describe(s == null ? null : s.optJSONObject("attributes")));
+            ((TextView) row.findViewById(R.id.text_time)).setText(Ui.time(s == null ? null : s.tBest)
+                    + "  (" + Ui.clock(s == null ? null : s.tStart) + " ~ " + Ui.clock(s == null ? null : s.tEnd) + ")");
+            ((TextView) row.findViewById(R.id.text_attrs)).setText(Vocab.describe(s == null ? null : s.attributes));
             if (s != null) {
                 row.setOnClickListener(v -> startActivity(new Intent(this, SightingDetailActivity.class)
-                        .putExtra(SightingDetailActivity.EXTRA_SIGHTING, s.toString())));
+                        .putExtra(SightingDetailActivity.EXTRA_SIGHTING, s.toJson())));
             }
             timeline.addView(row);
         }
@@ -146,7 +145,7 @@ public class PersonDetailActivity extends BaseActivity {
                 .setTitle("이 사람 맞음 — 발견")
                 .setMessage("이 사람을 실종자로 표시하고 수색을 발견으로 끝낼까요?\n(끝난 수색은 읽기만 가능하고 새 목격 알림도 멈춥니다)")
                 .setPositiveButton("발견 처리", (d, w) -> ApiClient.async(this,
-                        () -> ApiClient.post(this, "/api/candidates/" + candId + "/confirm/", null),
+                        () -> ApiClient.confirmCandidate(this, candId),
                         c -> {
                             toast("발견으로 수색을 끝냈습니다");
                             MainActivity.showEnded(this);

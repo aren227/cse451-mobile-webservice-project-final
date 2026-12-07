@@ -20,9 +20,6 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import com.google.android.material.chip.ChipGroup;
 
-import org.json.JSONArray;
-import org.json.JSONObject;
-
 import java.util.ArrayList;
 import java.util.List;
 
@@ -33,8 +30,8 @@ public class CandidatesActivity extends BaseActivity {
     private static final long PENDING_RELOAD_MS = 3000;
 
     private int caseId;
-    private JSONObject caseJson;
-    private final List<JSONObject> cands = new ArrayList<>();
+    private Models.SearchCase searchCase;
+    private final List<Models.Candidate> cands = new ArrayList<>();
     private CandAdapter adapter;
     private TextView textQuery, textMode, textMeta, textStatus;
     private boolean resumed;  // 화면이 가려진 동안에는 자동 새로고침을 예약하지 않음
@@ -76,7 +73,7 @@ public class CandidatesActivity extends BaseActivity {
     static void markSeen(BaseActivity a, int alertId) {
         ApiClient.EXEC.execute(() -> {
             try {
-                ApiClient.post(a, "/api/alerts/" + alertId + "/seen/", null);
+                ApiClient.markAlertSeen(a, alertId);
             } catch (Exception ignored) {
                 // 다음 폴링 때 다시 보이면 그때 처리
             }
@@ -101,7 +98,7 @@ public class CandidatesActivity extends BaseActivity {
         handler.removeCallbacks(reload);
         ApiClient.async(this, () -> {
             Vocab.ensure(this);
-            return ApiClient.getObject(this, "/api/cases/" + caseId + "/");
+            return ApiClient.caseDetail(this, caseId);
         }, this::bind, e -> {
             textStatus.setVisibility(View.VISIBLE);
             // 수색은 만든 사람·관리자만 볼 수 있음 (다른 수색자의 수색이면 404)
@@ -110,26 +107,23 @@ public class CandidatesActivity extends BaseActivity {
         });
     }
 
-    private void bind(JSONObject c) {
-        caseJson = c;
-        String status = ApiClient.str(c, "status");
-        boolean ready = "ready".equals(ApiClient.str(c, "emb_status"));
-        setTitleText(c.optString("title"));
-        textQuery.setText("찾는 사람: " + Vocab.describe(c.optJSONObject("query_attrs")));
-        textMode.setText("후보 " + (arrLen(c)) + "명 · " + Ui.statusKo(status) + " · " + Ui.embKo(ApiClient.str(c, "emb_status")));
+    private void bind(Models.SearchCase c) {
+        searchCase = c;
+        String status = c.status;
+        boolean ready = "ready".equals(c.embStatus);
+        setTitleText(c.title);
+        textQuery.setText("찾는 사람: " + Vocab.describe(c.queryAttrs));
+        textMode.setText("후보 " + c.candidates.size() + "명 · " + Ui.statusKo(status) + " · " + Ui.embKo(c.embStatus));
         textMode.setTextColor(ContextCompat.getColor(this, ready ? R.color.chip_match : R.color.accent));
         StringBuilder meta = new StringBuilder();
-        if (ApiClient.has(c, "missing_time")) {
-            meta.append("실종 ").append(Ui.minute(ApiClient.str(c, "missing_time"))).append(" · ");
+        if (c.missingTime != null) {
+            meta.append("실종 ").append(Ui.minute(c.missingTime)).append(" · ");
         }
-        meta.append("등록 ").append(Ui.minute(ApiClient.str(c, "created_at")));
+        meta.append("등록 ").append(Ui.minute(c.createdAt));
         textMeta.setText(meta);
 
         cands.clear();
-        JSONArray arr = c.optJSONArray("candidates");
-        for (int i = 0; arr != null && i < arr.length(); i++) {
-            cands.add(arr.optJSONObject(i));
-        }
+        cands.addAll(c.candidates);
         adapter.notifyDataSetChanged();
         boolean active = "active".equals(status);
         if (cands.isEmpty()) {
@@ -137,7 +131,7 @@ public class CandidatesActivity extends BaseActivity {
             // 임베딩을 받아 순위를 매겼는데 후보가 없으면 = 기준 점수를 넘는 목격이 없음 (contracts §5.3)
             textStatus.setText(!ready ? (active ? "검색어 임베딩 대기 중… (에지가 켜져 있어야 후보가 나옵니다)"
                     : "검색 결과가 나오기 전에 끝난 수색입니다")
-                    : "유사 후보 없음\n찾는 사람: " + Vocab.describe(c.optJSONObject("query_attrs"))
+                    : "유사 후보 없음\n찾는 사람: " + Vocab.describe(c.queryAttrs)
                     + "\n시간 범위 안에서 기준 점수를 넘는 목격이 없습니다. 잠시 후 다시 검색하세요.");
         } else {
             textStatus.setVisibility(View.GONE);
@@ -147,11 +141,6 @@ public class CandidatesActivity extends BaseActivity {
         if (resumed && active && !ready) {
             handler.postDelayed(reload, PENDING_RELOAD_MS);
         }
-    }
-
-    private static int arrLen(JSONObject c) {
-        JSONArray a = c.optJSONArray("candidates");
-        return a == null ? 0 : a.length();
     }
 
     private void openDetail(int candId) {
@@ -169,8 +158,8 @@ public class CandidatesActivity extends BaseActivity {
     @Override
     public boolean onPrepareOptionsMenu(Menu menu) {
         // 끝난 수색은 읽기만. 다시 검색은 임베딩을 받은 뒤에만 (없으면 서버가 400)
-        boolean active = caseJson != null && "active".equals(ApiClient.str(caseJson, "status"));
-        menu.findItem(R.id.action_rerank).setVisible(active && "ready".equals(ApiClient.str(caseJson, "emb_status")));
+        boolean active = searchCase != null && "active".equals(searchCase.status);
+        menu.findItem(R.id.action_rerank).setVisible(active && "ready".equals(searchCase.embStatus));
         menu.findItem(R.id.action_close).setVisible(active);
         return super.onPrepareOptionsMenu(menu);
     }
@@ -187,7 +176,7 @@ public class CandidatesActivity extends BaseActivity {
                     .setTitle("수색 종료")
                     .setMessage("찾지 못한 상태로 수색을 종료할까요?")
                     .setPositiveButton("종료", (d, w) -> ApiClient.async(this,
-                            () -> ApiClient.post(this, "/api/cases/" + caseId + "/close/", null),
+                            () -> ApiClient.closeCase(this, caseId),
                             c -> {
                                 toast("수색을 종료했습니다");
                                 MainActivity.showEnded(this);
@@ -203,7 +192,7 @@ public class CandidatesActivity extends BaseActivity {
     // 그 사이 새로 들어온 목격까지 반영해 다시 순위
     private void rerank() {
         toast("다시 검색 중…");
-        ApiClient.async(this, () -> ApiClient.post(this, "/api/cases/" + caseId + "/rerank/", null), c -> {
+        ApiClient.async(this, () -> ApiClient.rerank(this, caseId), c -> {
             bind(c);
             toast("다시 검색했습니다");
         });
@@ -235,26 +224,25 @@ public class CandidatesActivity extends BaseActivity {
 
         @Override
         public void onBindViewHolder(@NonNull Holder h, int position) {
-            JSONObject cand = cands.get(position);
-            JSONObject rep = ApiClient.obj(cand, "rep_sighting");
-            JSONObject last = ApiClient.obj(cand, "last_sighting");
-            double score = cand.optDouble("score");
-            ApiClient.loadImage(h.crop, ApiClient.str(rep, "image_url"), 256);
-            h.rank.setText(cand.optInt("rank") + "위");
-            h.score.setText(Ui.pct(score));
-            h.score.setTextColor(Ui.scoreColor(CandidatesActivity.this, score));
-            h.confirmed.setVisibility(cand.optBoolean("confirmed") ? View.VISIBLE : View.GONE);
-            h.detail.setText("속성 " + Ui.pct(cand.optDouble("attr_score")) + " · 외형 " + Ui.pct(cand.optDouble("emb_score"))
-                    + " · 목격 " + cand.optInt("num_sightings") + "회");
-            Ui.bindAttrChips(h.chips, caseJson == null ? null : caseJson.optJSONObject("query_attrs"),
-                    ApiClient.obj(cand, "matched_attrs"), rep == null ? null : rep.optJSONObject("attributes"));
+            Models.Candidate cand = cands.get(position);
+            Models.Sighting rep = cand.repSighting;
+            Models.Sighting last = cand.lastSighting;
+            ApiClient.loadImage(h.crop, rep == null ? null : rep.imageUrl, 256);
+            h.rank.setText(cand.rank + "위");
+            h.score.setText(Ui.pct(cand.score));
+            h.score.setTextColor(Ui.scoreColor(CandidatesActivity.this, cand.score));
+            h.confirmed.setVisibility(cand.confirmed ? View.VISIBLE : View.GONE);
+            h.detail.setText("속성 " + Ui.pct(cand.attrScore) + " · 외형 " + Ui.pct(cand.embScore)
+                    + " · 목격 " + cand.numSightings + "회");
+            Ui.bindAttrChips(h.chips, searchCase == null ? null : searchCase.queryAttrs,
+                    cand.matchedAttrs, rep == null ? null : rep.attributes);
             if (last != null) {
-                JSONObject cam = last.optJSONObject("camera");
-                h.last.setText("마지막 목격: " + (cam == null ? "-" : cam.optString("name")) + " · " + Ui.clock(ApiClient.str(last, "t_best")));
+                Models.Camera cam = last.camera;
+                h.last.setText("마지막 목격: " + (cam == null ? "-" : cam.name) + " · " + Ui.clock(last.tBest));
             } else {
                 h.last.setText("");
             }
-            h.itemView.setOnClickListener(v -> openDetail(cand.optInt("id")));
+            h.itemView.setOnClickListener(v -> openDetail(cand.id));
         }
 
         @Override

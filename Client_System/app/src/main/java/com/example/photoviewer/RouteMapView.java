@@ -10,9 +10,6 @@ import android.graphics.RectF;
 import android.util.AttributeSet;
 import android.view.View;
 
-import org.json.JSONArray;
-import org.json.JSONObject;
-
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -24,25 +21,14 @@ import java.util.Map;
  * 월드 → 지도 픽셀 (contracts §4.1): px = (x - origin_x) * px_per_m, py = (origin_y - y) * px_per_m
  */
 public class RouteMapView extends View {
-    private static class Cam {
-        String id;
-        double x, y;
-        float yaw, fov;
-    }
-
-    private static class Pt {
-        double x, y;
-        String cam;
-    }
-
     static final int COLOR_POINT = 0xFF1565C0;
     static final int COLOR_LAST = 0xFFD50000;
 
     private Bitmap map;
     private double originX, originY, pxPerM = 1;
     private int mapW, mapH;
-    private final List<Cam> cams = new ArrayList<>();
-    private final List<Pt> route = new ArrayList<>();
+    private final List<Models.Camera> cams = new ArrayList<>();
+    private final List<Models.RoutePoint> route = new ArrayList<>();
 
     private final float d;  // dp → px
     private final Paint bmpPaint = new Paint(Paint.FILTER_BITMAP_FLAG);
@@ -62,42 +48,26 @@ public class RouteMapView extends View {
     }
 
     /** GET /api/map/ 응답 + 지도 이미지. bmp가 null이면 회색 바탕에 좌표만 그림 */
-    public void setMap(Bitmap bmp, JSONObject info) {
+    public void setMap(Bitmap bmp, Models.MapInfo info) {
         map = bmp;
         cams.clear();
         if (info != null) {
-            originX = info.optDouble("origin_x", 0);
-            originY = info.optDouble("origin_y", 0);
-            pxPerM = info.optDouble("px_per_m", 1);
-            mapW = info.optInt("width_px", bmp != null ? bmp.getWidth() : 0);
-            mapH = info.optInt("height_px", bmp != null ? bmp.getHeight() : 0);
-            JSONArray arr = info.optJSONArray("cameras");
-            for (int i = 0; arr != null && i < arr.length(); i++) {
-                JSONObject o = arr.optJSONObject(i);
-                Cam c = new Cam();
-                c.id = o.optString("id");
-                c.x = o.optDouble("x");
-                c.y = o.optDouble("y");
-                c.yaw = (float) o.optDouble("yaw_deg", 0);
-                c.fov = (float) o.optDouble("fov_deg", 60);
-                cams.add(c);
-            }
+            originX = info.originX;
+            originY = info.originY;
+            pxPerM = info.pxPerM;
+            // 서버에 지도 크기가 없으면 이미지 크기
+            mapW = info.widthPx != null ? info.widthPx : (bmp != null ? bmp.getWidth() : 0);
+            mapH = info.heightPx != null ? info.heightPx : (bmp != null ? bmp.getHeight() : 0);
+            cams.addAll(info.cameras);
         }
         requestLayout();
         invalidate();
     }
 
     /** Route.points (t 오름차순) */
-    public void setRoute(JSONArray points) {
+    public void setRoute(List<Models.RoutePoint> points) {
         route.clear();
-        for (int i = 0; points != null && i < points.length(); i++) {
-            JSONObject o = points.optJSONObject(i);
-            Pt p = new Pt();
-            p.x = o.optDouble("x");
-            p.y = o.optDouble("y");
-            p.cam = o.optString("camera_id");
-            route.add(p);
-        }
+        route.addAll(points);
         invalidate();
     }
 
@@ -140,14 +110,15 @@ public class RouteMapView extends View {
 
     private void drawCameras(Canvas canvas) {
         float wedge = 20 * d;
-        for (Cam c : cams) {
+        for (Models.Camera c : cams) {
             float x = sx(c.x), y = sy(c.y);
+            float yaw = (float) c.yawDeg, fov = (float) c.fovDeg;
             // yaw 0 = 지도 위쪽(+y), 90 = 오른쪽(+x) → Canvas 각도(0 = 오른쪽, 시계 방향)는 yaw - 90
-            float ang = c.yaw - 90;
+            float ang = yaw - 90;
             rect.set(x - wedge, y - wedge, x + wedge, y + wedge);
             fill.setStyle(Paint.Style.FILL);
             fill.setColor(0x40263238);
-            canvas.drawArc(rect, ang - c.fov / 2, c.fov, true, fill);
+            canvas.drawArc(rect, ang - fov / 2, fov, true, fill);
             fill.setColor(0xFF37474F);
             canvas.drawRect(x - 4 * d, y - 4 * d, x + 4 * d, y + 4 * d, fill);
             drawLabel(canvas, c.id, x, y + 28 * d, 0xFF263238);  // 아래쪽 (동선 번호와 겹치지 않게)
@@ -163,9 +134,9 @@ public class RouteMapView extends View {
         float[][] pos = new float[n][2];
         Map<String, Integer> visits = new HashMap<>();
         for (int i = 0; i < n; i++) {
-            Pt p = route.get(i);
-            int k = visits.containsKey(p.cam) ? visits.get(p.cam) : 0;
-            visits.put(p.cam, k + 1);
+            Models.RoutePoint p = route.get(i);
+            int k = visits.containsKey(p.cameraId) ? visits.get(p.cameraId) : 0;
+            visits.put(p.cameraId, k + 1);
             double a = Math.toRadians(-90 + 60 * (k - 1));
             float r = k == 0 ? 0 : (24 + 10 * ((k - 1) / 6)) * d;
             pos[i][0] = sx(p.x) + (float) Math.cos(a) * r;

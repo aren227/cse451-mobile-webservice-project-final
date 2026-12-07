@@ -11,11 +11,10 @@ import android.widget.LinearLayout;
 import android.widget.Spinner;
 import android.widget.TextView;
 
-import org.json.JSONObject;
-
 import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -164,42 +163,31 @@ public class CreateCaseActivity extends BaseActivity {
     // ---------------------------------------------------------------- 검색
 
     private void submit() {
-        try {
-            JSONObject attrs = new JSONObject();
-            int specified = 0;
-            for (String f : Vocab.FIELDS) {
-                String v = getAttr(f);
-                attrs.put(f, v == null ? JSONObject.NULL : v);
-                if (v != null) {
-                    specified++;
-                }
+        Map<String, String> attrs = new LinkedHashMap<>();  // 필드 순서 그대로, 미지정 = null
+        int specified = 0;
+        for (String f : Vocab.FIELDS) {
+            String v = getAttr(f);
+            attrs.put(f, v);
+            if (v != null) {
+                specified++;
             }
-            if (specified == 0) {
-                toast("인상착의를 하나 이상 지정하세요");
-                return;
-            }
-            JSONObject body = new JSONObject();
-            String title = editTitle.getText().toString().trim();
-            if (!title.isEmpty()) {
-                body.put("title", title);
-            }
-            body.put("query_attrs", attrs);
-            if (missing != null) {
-                body.put("missing_time", missingIso());
-            }
-            btnSearch.setEnabled(false);  // 응답 전 두 번 눌러 수색이 두 개 생기지 않게
-            ApiClient.async(this, () -> ApiClient.post(this, "/api/cases/", body), c -> {
-                MonitorService.start(this);  // 새 목격 알림 폴링
-                // 결과(또는 "임베딩 대기")는 후보 화면이 보여 주고 스스로 새로고침함
-                startActivity(new Intent(this, CandidatesActivity.class)
-                        .putExtra(CandidatesActivity.EXTRA_CASE_ID, c.optInt("id")));
-                finish();
-            }, e -> {
-                btnSearch.setEnabled(true);
-                toast(ApiClient.message(e));
-            });
-        } catch (org.json.JSONException e) {
-            toast(e.toString());
         }
+        if (specified == 0) {
+            toast("인상착의를 하나 이상 지정하세요");
+            return;
+        }
+        String title = editTitle.getText().toString().trim();
+        String missingTime = missing != null ? missingIso() : null;
+        btnSearch.setEnabled(false);  // 응답 전 두 번 눌러 수색이 두 개 생기지 않게
+        ApiClient.async(this, () -> ApiClient.createCase(this, title, attrs, missingTime), c -> {
+            MonitorService.start(this);  // 새 목격 알림 폴링
+            // 결과(또는 "임베딩 대기")는 후보 화면이 보여 주고 스스로 새로고침함
+            startActivity(new Intent(this, CandidatesActivity.class)
+                    .putExtra(CandidatesActivity.EXTRA_CASE_ID, c.id));
+            finish();
+        }, e -> {
+            btnSearch.setEnabled(true);
+            toast(ApiClient.message(e));
+        });
     }
 }
