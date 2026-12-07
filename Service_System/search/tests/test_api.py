@@ -429,7 +429,7 @@ class AlertTest(SearchTestCase):
                                   'seen'})
         self.assertEqual((a['case_id'], a['case_title'], a['seen']), (self.case['id'], '중앙공원 어르신 실종', False))
         self.assertEqual(a['sighting']['id'], s['id'])
-        self.assertGreaterEqual(a['score'], 0.6)  # S >= MIN_SCORE
+        self.assertGreaterEqual(a['score'], 0.7)  # S >= MIN_SCORE
         # since_id 이후 새 알림 없음, seen 처리
         self.assertEqual(self.searcher_c.get('/api/alerts/', {'since_id': a['id']}).json(), [])
         r = self.searcher_c.post(f"/api/alerts/{a['id']}/seen/")
@@ -606,7 +606,7 @@ class TrackUpsertTest(SearchTestCase):
 
 
 class AlertScoreTest(SearchTestCase):
-    """알림 = 그 기록의 S(랭킹과 같은 점수) >= MIN_SCORE 0.6이라 후보에 붙음. 고정 구간이라 수색 안 다른 기록과 상관없음 (리뷰 B5)"""
+    """알림 = 그 기록의 S(랭킹과 같은 점수) >= MIN_SCORE 0.7이라 후보에 붙음. 고정 구간이라 수색 안 다른 기록과 상관없음 (리뷰 B5)"""
 
     def setUp(self):
         super().setUp()
@@ -627,12 +627,15 @@ class AlertScoreTest(SearchTestCase):
         partial = {**TARGET_ATTRS, 'top_color': 'red', 'bottom_color': 'unknown', 'carry': 'unknown'}
         self.upload(partial, 0.25, 120)
         self.assertFalse(alerts().exists())
-        # 속성이 다 맞고 코사인 0.2(외형 0.25) → S = 0.55 + 0.45·0.25 ≈ 0.66 → 알림, 알림 점수 = S
+        # 속성이 다 맞아도 코사인 0.2(외형 0.25) → S = 0.55 + 0.45·0.25 ≈ 0.66 < 0.7 → 알림 없음
         self.upload(TARGET_ATTRS, 0.20, 180)
-        self.assertAlmostEqual(alerts().get().score, 0.6625, places=3)
+        self.assertFalse(alerts().exists())
+        # 속성이 다 맞고 코사인 0.25(외형 0.5) → S = 0.55 + 0.45·0.5 = 0.775 → 알림, 알림 점수 = S
+        self.upload(TARGET_ATTRS, 0.25, 240)
+        self.assertAlmostEqual(alerts().get().score, 0.775, places=3)
 
     def test_good_attributes_but_unrelated_appearance_does_not_alert(self):
-        # 속성은 다 맞지만 외형 코사인 0.05 → S = 0.55 < 0.6
+        # 속성은 다 맞지만 외형 코사인 0.05 → S = 0.55 < 0.7
         self.upload(TARGET_ATTRS, 0.05, 60)
         self.assertFalse(alerts().exists())
 

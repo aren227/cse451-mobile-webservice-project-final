@@ -226,7 +226,7 @@ class RankingApiTest(SearchTestCase):
         self.assertIn(self.too_early, sum(self.route_ids(case['id']), []))
 
     def test_different_emb_model_gets_zero_embedding_score(self):
-        # 모델이 다른 검색어 임베딩 → 모든 기록의 외형 점수 0 → 속성이 다 맞아도 S = 0.55 < MIN_SCORE 0.6 → 후보 없음
+        # 모델이 다른 검색어 임베딩 → 모든 기록의 외형 점수 0 → 속성이 다 맞아도 S = 0.55 < MIN_SCORE 0.7 → 후보 없음
         case = self.create_case()
         self.post_embedding(case['id'], self.q, model='other-model')
         obj = SearchCase.objects.get(pk=case['id'])
@@ -249,7 +249,7 @@ class RankingApiTest(SearchTestCase):
 
 
 class FixedScoreTest(SearchTestCase):
-    """S는 고정 구간 외형 점수를 쓰는 절대값 → 후보·알림 기준(MIN_SCORE 0.6) 하나로 판단, 넘는 묶음이 없으면 '유사 후보 없음'"""
+    """S는 고정 구간 외형 점수를 쓰는 절대값 → 후보·알림 기준(MIN_SCORE 0.7) 하나로 판단, 넘는 묶음이 없으면 '유사 후보 없음'"""
 
     def setUp(self):
         super().setUp()
@@ -266,7 +266,7 @@ class FixedScoreTest(SearchTestCase):
         case = self.create_case()
         self.post_embedding(case['id'], self.q)
         cands = self.searcher_c.get(f"/api/cases/{case['id']}/").json()['candidates']
-        # 검색어와 안 닮은 외형(코사인 0.05) → 외형 점수 0, S = 0.55 < 0.6 → 속성이 다 맞아도 후보 아님
+        # 검색어와 안 닮은 외형(코사인 0.05) → 외형 점수 0, S = 0.55 < 0.7 → 속성이 다 맞아도 후보 아님
         self.assertEqual([c['rep_sighting']['id'] for c in cands], [ok.id])
         # 외형 점수 = (0.30 − 0.15) / 0.2 = 0.75, S = 0.55·1.0 + 0.45·0.75
         self.assertEqual([cands[0][k] for k in ('attr_score', 'emb_score', 'score')], [1.0, 0.75, 0.8875])
@@ -277,7 +277,7 @@ class FixedScoreTest(SearchTestCase):
         self.assertEqual([round(services.score_one(obj, s, q)[0], 4) for s in (ok, weak)], [0.8875, 0.55])
 
     def test_below_min_score_is_no_match(self):
-        # 속성 일부만 맞음(0.47: 상의·하의 색이 다름) + 외형도 안 닮음 → S = 0.55·0.47 ≈ 0.26 < 0.6 → "유사 후보 없음"
+        # 속성 일부만 맞음(0.47: 상의·하의 색이 다름) + 외형도 안 닮음 → S = 0.55·0.47 ≈ 0.26 < 0.7 → "유사 후보 없음"
         partial = {**TARGET_ATTRS, 'top_color': 'red', 'bottom_color': 'blue', 'carry': 'none'}
         self.add(partial, 0.05, 60)
         case = self.create_case()
