@@ -92,6 +92,7 @@ def main():
     ap.add_argument("--cameras", help="이 에지가 맡을 카메라만 (쉼표 구분, 예: cam01,cam02)")
     ap.add_argument("--max-sec", type=float, default=0, help="이 시간(초) 후 종료 (처리량 측정용)")
     ap.add_argument("--show", action="store_true", help="미리보기 창 (bbox·track_id·클래스·카메라·시각), q로 종료")
+    ap.add_argument("--show-grid", metavar="COLS,WIDTH,X,Y", help="미리보기 창을 격자로 배치 (예: 2,295,0,25 = 2열, 창 가로 295px)")
     ap.add_argument("--all-classes", action="store_true", help="COCO 80클래스 전부 검출·표시·로그 (요구조건 1-2 증빙)")
     ap.add_argument("--log-level", default="INFO")
     args = ap.parse_args()
@@ -135,6 +136,8 @@ def main():
     detect_fps = float(dcfg.pop("detect_fps", 5))
     if args.all_classes:
         dcfg["classes"] = "all"
+    if args.show and args.show_grid:
+        preview.set_grid(args.show_grid, [c["id"] for c in cams])
     # 크롭 큐: 품질 높은 것부터 처리. RTSP는 크기 제한(넘치면 품질 가장 낮은 것 버림) / 파일 모드(평가)는 버리지 않음
     crops = CropQueue(None if mode == "file" else int((cfg.get("ai") or {}).get("queue_size", 32)))
     metrics = Metrics(resolve((cfg.get("metrics") or {}).get("path", "runs/edge/edge_metrics.jsonl")), edge_id, mode,

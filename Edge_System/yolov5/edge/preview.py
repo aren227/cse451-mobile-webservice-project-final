@@ -32,10 +32,30 @@ def draw(frame, det, names, tracks):
     return img
 
 
+_grid = None  # --show-grid: (열 수, 창 가로 px, 시작 x, 시작 y, 카메라 순서)
+_placed = set()
+
+
+def set_grid(spec, cams):
+    """미리보기 창을 카메라 순서대로 격자에 배치 (spec = "열,가로,x,y", 예: "2,295,0,25")"""
+    global _grid
+    cols, width, x0, y0 = (int(v) for v in spec.split(","))
+    _grid = (cols, width, x0, y0, list(cams))
+
+
 def show(frame, det, names, tracks, width=960):
     img = draw(frame, det, names, tracks)
+    if _grid:
+        width = _grid[1]
     s = width / img.shape[1]
-    cv2.imshow(f"edge {frame.cam}", cv2.resize(img, (width, round(img.shape[0] * s))))
+    h = round(img.shape[0] * s)
+    name = f"edge {frame.cam}"
+    cv2.imshow(name, cv2.resize(img, (width, h)))
+    if _grid and name not in _placed and frame.cam in _grid[4]:
+        cols, w, x0, y0, cams = _grid
+        i = cams.index(frame.cam)
+        cv2.moveWindow(name, x0 + (i % cols) * w, y0 + (i // cols) * (h + 28))  # 28 = 창 제목 줄
+        _placed.add(name)
 
 
 def quit_pressed():
