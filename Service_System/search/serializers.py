@@ -6,9 +6,8 @@ from django.urls import reverse
 from django.utils import timezone
 from rest_framework import serializers
 
-from .embeddings import decode_b64
 from .models import Camera, Candidate, SearchCase, Sighting
-from .vocab import FIELDS, build_sentence, field_values, unknown_value
+from .vocab import FIELDS, field_values, unknown_value
 
 
 # ---------------------------------------------------------------- 공통 필드
@@ -106,7 +105,7 @@ YOLO_ITEMS = {'backpack', 'handbag', 'umbrella', 'suitcase'}
 
 
 class SightingUploadSerializer(serializers.Serializer):
-    """POST /api/sightings/ (multipart, contracts §5.4). 모르는 필드(옛 에지의 client_uid, emb_text)는 무시"""
+    """POST /api/sightings/ (multipart, contracts §5.4). 모르는 필드(옛 에지의 client_uid, emb_* 임베딩)는 무시"""
     camera_id = serializers.CharField(max_length=32)
     edge_id = serializers.CharField(max_length=64)
     track_id = serializers.CharField(max_length=128)
@@ -122,9 +121,6 @@ class SightingUploadSerializer(serializers.Serializer):
     sentence_en = serializers.CharField()
     yolo_items = JSONStringField(required=False, default=list)
     quality = serializers.FloatField(required=False, allow_null=True)
-    emb_image = serializers.CharField(trim_whitespace=True)
-    emb_model = serializers.CharField(max_length=128)
-    emb_dim = serializers.IntegerField(min_value=1)
     image = serializers.ImageField()
     frame_image = serializers.ImageField()
 
@@ -162,13 +158,6 @@ class SightingUploadSerializer(serializers.Serializer):
         if not (isinstance(value, list) and all(isinstance(v, str) for v in value)):
             raise serializers.ValidationError('문자열 배열이어야 합니다.')
         return [v for v in value if v in YOLO_ITEMS]
-
-    def validate(self, data):
-        try:
-            data['emb_image'] = decode_b64(data['emb_image'], data['emb_dim'])
-        except ValueError as e:
-            raise serializers.ValidationError({'emb_image': [str(e)]})
-        return data
 
     def create(self, data):
         data = dict(data)
@@ -208,13 +197,15 @@ class CaseCreateSerializer(serializers.Serializer):
     missing_time = serializers.DateTimeField(required=False, allow_null=True, default=None)
 
     def validate_query_attrs(self, value):
-        return normalize_query_attrs(value)
+        attrs = normalize_query_attrs(value)
+        if not any(v is not None for v in attrs.values()):  # 점수 = 지정한 인상착의뿐이라 하나는 있어야 함
+            raise serializers.ValidationError('인상착의를 하나 이상 지정해야 합니다.')
+        return attrs
 
     def create(self, data):
         data = dict(data)
         if not data.get('title'):
             data['title'] = '실종자 수색'
-        data['query_text_en'] = build_sentence(data['query_attrs'])
         return SearchCase.objects.create(**data)
 
 
@@ -227,8 +218,6 @@ def candidate_json(cand, request, links=None):
         'case_id': cand.case_id,
         'rank': cand.rank,
         'score': cand.score,
-        'attr_score': cand.attr_score,
-        'emb_score': cand.emb_score,
         'matched_attrs': cand.matched_attrs,
         'num_sightings': len(sightings),
         'rep_sighting': sighting_json(cand.rep_sighting, request) if cand.rep_sighting else None,
@@ -242,9 +231,7 @@ def case_json(case, request, with_candidates=False):
         'id': case.pk,
         'title': case.title,
         'status': case.status,
-        'emb_status': case.emb_status,
         'query_attrs': {f: (case.query_attrs or {}).get(f) for f in FIELDS},
-        'query_text_en': case.query_text_en,
         'missing_time': iso(case.missing_time),
         'created_at': iso(case.created_at),
         'closed_at': iso(case.closed_at),
@@ -284,17 +271,3 @@ def alert_json(link, request):
         'created_at': iso(link.added_at),
         'seen': link.seen,
     }
-
-
-class EmbeddingSerializer(serializers.Serializer):
-    """POST /api/search-jobs/{id}/embedding/"""
-    emb = serializers.CharField()
-    emb_model = serializers.CharField(max_length=128)
-    emb_dim = serializers.IntegerField(min_value=1, required=False, default=512)
-
-    def validate(self, data):
-        try:
-            data['emb'] = decode_b64(data['emb'], data['emb_dim'])
-        except ValueError as e:
-            raise serializers.ValidationError({'emb': [str(e)]})
-        return data

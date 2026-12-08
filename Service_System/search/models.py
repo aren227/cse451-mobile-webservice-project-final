@@ -75,10 +75,6 @@ class Sighting(models.Model):
     sentence_en = models.TextField()
     yolo_items = models.JSONField(default=list, blank=True)
     quality = models.FloatField(null=True, blank=True)
-    # L2 정규화 float32 little-endian 바이트 (응답에는 안 넣음)
-    emb_model = models.CharField(max_length=128)
-    emb_dim = models.IntegerField()
-    emb_image = models.BinaryField()  # 베스트샷 크롭의 CLIP 이미지 임베딩 (외형)
     image = models.ImageField(upload_to=crop_upload_to)
     frame_image = models.ImageField(upload_to=frame_upload_to)
     created_at = models.DateTimeField(auto_now_add=True, db_index=True)
@@ -95,21 +91,13 @@ class Sighting(models.Model):
 class SearchCase(models.Model):
     # found = "이 사람 맞음"으로 끝냄, closed = 찾지 못하고 끝냄. 끝난 수색은 읽기만 가능
     STATUS_CHOICES = [('active', '진행 중'), ('found', '발견'), ('closed', '종료')]
-    # pending = 에지가 검색어 임베딩을 아직 안 보냄(후보 없음) / ready = 임베딩을 받아 랭킹까지 끝남
-    EMB_STATUS_CHOICES = [('pending', '임베딩 대기'), ('ready', '준비됨')]
 
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True,
                                    on_delete=models.SET_NULL, related_name='search_cases')
     title = models.CharField(max_length=200)
     query_attrs = models.JSONField(default=dict)  # 9개 필드, 미지정은 null
-    query_text_en = models.TextField(blank=True, default='')
     missing_time = models.DateTimeField(null=True, blank=True)
     status = models.CharField(max_length=10, choices=STATUS_CHOICES, default='active', db_index=True)
-    # 검색어 CLIP 텍스트 임베딩 (에지가 계산해서 보냄)
-    query_emb = models.BinaryField(null=True, blank=True)
-    query_emb_model = models.CharField(max_length=128, blank=True, default='')
-    query_emb_dim = models.IntegerField(null=True, blank=True)
-    emb_status = models.CharField(max_length=10, choices=EMB_STATUS_CHOICES, default='pending', db_index=True)
     created_at = models.DateTimeField(auto_now_add=True)
     closed_at = models.DateTimeField(null=True, blank=True)
 
@@ -124,9 +112,7 @@ class Candidate(models.Model):
     """수색 결과 후보 1명 (동일 인물로 묶인 목격 기록 묶음)"""
     case = models.ForeignKey(SearchCase, on_delete=models.CASCADE, related_name='candidates')
     rank = models.IntegerField()
-    score = models.FloatField()
-    attr_score = models.FloatField(default=0.0)
-    emb_score = models.FloatField(default=0.0)
+    score = models.FloatField()  # 묶음 최고 S (인상착의 점수)
     matched_attrs = models.JSONField(default=dict)
     rep_sighting = models.ForeignKey(Sighting, null=True, blank=True,
                                      on_delete=models.SET_NULL, related_name='+')

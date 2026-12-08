@@ -1,7 +1,7 @@
-"""검색 점수와 같은 사람 판정 (DB 없이 numpy만 사용)"""
+"""검색 점수(인상착의만)와 같은 사람 판정 (DB 없이 계산)"""
+import math
 from functools import lru_cache
 
-import numpy as np
 from django.conf import settings
 
 from .vocab import COLOR_FIELDS, FIELDS, get_vocab
@@ -65,20 +65,10 @@ def attr_score(query_attrs, attrs):
     return (num / den if den > 0 else None), matched
 
 
-# ---------------------------------------------------------------- 외형 점수·합친 점수
-
-def img_score(cos):
-    """cos(검색어, 크롭 이미지) → 0~1: 고정 구간 [COS_LO, COS_HI]를 0~1로 늘리고 밖은 자름"""
-    c = conf()
-    return float(np.clip((cos - c['COS_LO']) / (c['COS_HI'] - c['COS_LO']), 0.0, 1.0))
-
-
-def combine(attr, img):
-    """S = (W_ATTR·attr + W_IMG·img) / (W_ATTR + W_IMG). 지정한 속성이 하나도 없으면(attr None) S = img"""
-    c = conf()
-    if attr is None:
-        return img
-    return (c['W_ATTR'] * attr + c['W_IMG'] * img) / (c['W_ATTR'] + c['W_IMG'])
+def score(query_attrs, attrs):
+    """기록 하나의 검색 점수 S = 지정된 속성의 가중 평균 (0~1) → (S, matched_attrs). 지정한 속성이 없으면 0"""
+    s, matched = attr_score(query_attrs, attrs)
+    return (s or 0.0), matched
 
 
 # ---------------------------------------------------------------- 같은 사람 판정 (동선 묶기)
@@ -96,7 +86,7 @@ def feasible(a, b):
     if cam1 == cam2:
         return gap > 0
     c = conf()
-    return float(np.hypot(x1 - x2, y1 - y2)) <= c['V_MAX'] * c['V_SLACK'] * gap + c['D_SLACK_M']
+    return math.hypot(x1 - x2, y1 - y2) <= c['V_MAX'] * c['V_SLACK'] * gap + c['D_SLACK_M']
 
 
 def same_attributes(a, b):

@@ -1,17 +1,14 @@
 """수색 랭킹·새 목격의 후보 배정(= 알림)·발견 처리 (요청 처리 중에 바로 계산, 백그라운드 워커 없음)
 
-검색어 임베딩(에지가 계산)이 있어야 랭킹·알림을 한다. 에지가 꺼져 있으면 수색은 "임베딩 대기"로 남는다.
+수색을 만들면 그 자리에서 랭킹하고, 그 뒤 올라오는 목격은 on_new_sighting이 후보에 이어 붙인다.
 """
 import logging
-from collections import Counter
 from datetime import timedelta
 
-import numpy as np
 from django.db import transaction
 from django.utils import timezone
 
 from . import scoring
-from .embeddings import from_bytes
 from .models import Candidate, CandidateSighting, SearchCase, Sighting
 from .scoring import conf
 
@@ -44,16 +41,14 @@ def in_time(case, s):
 
 # ---------------------------------------------------------------- 점수
 
-def score_one(case, s, q):
-    """기록 하나의 (S, 속성 점수, 외형 점수, matched_attrs). 랭킹과 알림이 같이 씀
+def score_one(case, s):
+    """기록 하나의 (S, matched_attrs). 랭킹과 알림이 같이 씀"""
+    return scoring.score(case.query_attrs, s.attributes)
 
-    q: 검색어 임베딩. 모델·차원이 다른 기록은 외형 점수 0
-    """
-    attr, matched = scoring.attr_score(case.query_attrs, s.attributes)
-    img = 0.0
-    if s.emb_model == case.query_emb_model and s.emb_dim == q.shape[0]:
-        img = scoring.img_score(float(from_bytes(s.emb_image) @ q))
-    return scoring.combine(attr, img), attr, img, matched
+
+def order_key(s):
+    """랭킹 순서: S 높은 순, 같으면 최근 목격 먼저"""
+    return -s.score, -s.t_best.timestamp(), -s.id
 
 
 # ---------------------------------------------------------------- 같은 사람 판정 입력
@@ -69,17 +64,14 @@ def person_arrays(rows):
 def rank_case(case):
     """후보 범위 → 기록별 점수 S → S 순서로 같은 사람 묶기 → 최고 S >= MIN_SCORE인 묶음을 전부 후보로 저장 (점수순)
 
-    검색어 임베딩이 도착했을 때 한 번만 (그 전까지 쌓인 기록). 그 뒤 새 기록은 on_new_sighting이 이어 붙임.
-
-    검색어 임베딩이 있어야 함 (없으면 부르지 않음). 저장한 후보 수 반환.
+    수색을 만들 때 한 번 (그때까지 쌓인 기록). 그 뒤 새 기록은 on_new_sighting이 이어 붙임. 저장한 후보 수 반환.
     """
     c = conf()
-    q = from_bytes(case.query_emb)
-    # 후보 범위 안 기록에 점수를 매기고 S 상위 GROUP_POOL개를 S 순서대로 묶음
+    # 후보 범위 안 기록에 점수를 매기고 S 상위 GROUP_POOL개를 S 순서(같으면 최근 먼저)대로 묶음
     rows = time_pool(case)
     for s in rows:
-        s.score, s.attr_score, s.emb_score, s.matched_attrs = score_one(case, s, q)
-    rows = sorted(rows, key=lambda s: (-s.score, s.id))[:c['GROUP_POOL']]
+        s.score, s.matched_attrs = score_one(case, s)
+    rows = sorted(rows, key=order_key)[:c['GROUP_POOL']]
     groups = [[rows[i] for i in g] for g in scoring.group_greedy(*person_arrays(rows))]
     # 묶음은 첫 기록(= 묶음 최고 S) 순서로 생기므로 이미 점수순. 최고 S가 MIN_SCORE 미만이면 후보 아님 (다 빠지면 "유사 후보 없음")
     groups = [g for g in groups if g[0].score >= c['MIN_SCORE']]
@@ -88,23 +80,11 @@ def rank_case(case):
         case.candidates.all().delete()
         for r, g in enumerate(groups, start=1):
             best = g[0]
-            cand = Candidate.objects.create(
-                case=case, rank=r, score=round(best.score, 4), attr_score=round(best.attr_score or 0.0, 4),
-                emb_score=round(best.emb_score, 4), matched_attrs=best.matched_attrs, rep_sighting=best)
+            cand = Candidate.objects.create(case=case, rank=r, score=round(best.score, 4),
+                                            matched_attrs=best.matched_attrs, rep_sighting=best)
             CandidateSighting.objects.bulk_create(
                 [CandidateSighting(candidate=cand, sighting=s, score=round(s.score, 4)) for s in g])
     return len(groups)
-
-
-def set_query_embedding(case, emb_bytes, model, dim):
-    """에지가 계산한 검색어 임베딩 저장 → 바로 랭킹 (에지가 꺼져 있던 동안 기다린 수색도 이때 처리). 후보 수 반환"""
-    with transaction.atomic():
-        case.query_emb = emb_bytes
-        case.query_emb_model = model
-        case.query_emb_dim = dim
-        case.emb_status = 'ready'
-        case.save(update_fields=['query_emb', 'query_emb_model', 'query_emb_dim', 'emb_status'])
-        return rank_case(case)
 
 
 # ---------------------------------------------------------------- 수색 끝내기
@@ -127,15 +107,22 @@ def confirm_candidate(cand):
 
 # ---------------------------------------------------------------- 새 목격 → 후보 배정 (= 알림)
 
-def set_best(cand, s, score, attr, img, matched):
+def set_best(cand, s, score, matched):
     """후보의 대표 기록·점수를 이 기록으로 (후보 점수 = 묶음 최고 S)"""
-    cand.score, cand.attr_score, cand.emb_score = round(score, 4), round(attr or 0.0, 4), round(img, 4)
-    cand.matched_attrs, cand.rep_sighting = matched, s
+    cand.score, cand.matched_attrs, cand.rep_sighting = round(score, 4), matched, s
+
+
+def beats_best(cand, s, score):
+    """이 기록이 후보의 대표 기록보다 앞서는지 (랭킹 순서와 같게: S 높은 순, 같으면 최근 목격)"""
+    score, rep = round(score, 4), cand.rep_sighting
+    if score != cand.score:
+        return score > cand.score
+    return rep is None or (s.t_best, s.pk) >= (rep.t_best, rep.pk)
 
 
 def renumber(case):
-    """후보 순위를 점수순으로 다시 매김"""
-    cands = list(case.candidates.order_by('-score', 'id'))
+    """후보 순위를 다시 매김 (점수순, 같으면 대표 기록이 최근인 후보 먼저)"""
+    cands = list(case.candidates.order_by('-score', '-rep_sighting__t_best', '-rep_sighting_id', 'id'))
     for r, cand in enumerate(cands, start=1):
         cand.rank = r
     Candidate.objects.bulk_update(cands, ['rank'])
@@ -147,7 +134,7 @@ def joins(cand, s):
     return scoring.same_person(len(group), list(range(len(group))), *person_arrays(group + [s]))
 
 
-def add_to_candidates(case, s, score, attr, img, matched):
+def add_to_candidates(case, s, score, matched):
     """새 기록을 이 수색의 후보에 넣음: 점수 높은 후보부터 붙여 보고, 붙을 후보가 없으면 새 후보(새 사람).
     순위를 다시 매김 → 새로 만든 연결(= 알림). 이미 들어 있던 기록(긴 트랙 재전송)이면 점수만 갱신하고 None"""
     cands = list(case.candidates.prefetch_related('links__sighting__camera').order_by('rank'))
@@ -161,30 +148,30 @@ def add_to_candidates(case, s, score, attr, img, matched):
         target = next((cand for cand in cands if joins(cand, s)), None)
         if target is None:
             target = Candidate(case=case, rank=len(cands) + 1)
-            set_best(target, s, score, attr, img, matched)
+            set_best(target, s, score, matched)
             target.save()
         link = CandidateSighting.objects.create(candidate=target, sighting=s, score=round(score, 4), live=True)
-    if round(score, 4) > target.score:
-        set_best(target, s, score, attr, img, matched)
-        target.save(update_fields=['score', 'attr_score', 'emb_score', 'matched_attrs', 'rep_sighting'])
+    if beats_best(target, s, score):
+        set_best(target, s, score, matched)
+        target.save(update_fields=['score', 'matched_attrs', 'rep_sighting'])
     renumber(case)
     return link
 
 
 def on_new_sighting(s):
-    """목격 기록이 올라올 때마다(새 기록·긴 트랙 갱신) 진행 중이고 검색어 임베딩이 있는 수색마다:
+    """목격 기록이 올라올 때마다(새 기록·긴 트랙 갱신) 진행 중인 수색마다:
     후보 범위 안이고 S >= MIN_SCORE면 후보에 붙임 → 새로 붙은 연결(live) = 알림. 새 알림 목록 반환"""
     c = conf()
     created = []
-    for case in SearchCase.objects.filter(status='active', emb_status='ready'):
+    for case in SearchCase.objects.filter(status='active'):
         try:
             if not in_time(case, s):
                 continue
-            score, attr, img, matched = score_one(case, s, from_bytes(case.query_emb))
+            score, matched = score_one(case, s)
             if score < c['MIN_SCORE']:
                 continue
             with transaction.atomic():
-                link = add_to_candidates(case, s, score, attr, img, matched)
+                link = add_to_candidates(case, s, score, matched)
             if link is not None:
                 created.append(link)
         except Exception:  # 수색 하나의 계산 실패가 업로드를 막지 않도록
@@ -196,7 +183,7 @@ def on_new_sighting(s):
 
 # 품질이 더 좋은 베스트샷이 오면 통째로 바꾸는 필드
 BEST_SHOT_FIELDS = ('t_best', 'frame_idx', 'frame_w', 'frame_h', 'bbox', 'attributes', 'description_ko',
-                    'sentence_en', 'yolo_items', 'quality', 'emb_model', 'emb_dim', 'emb_image')
+                    'sentence_en', 'yolo_items', 'quality')
 
 
 def upsert_track(s, data):

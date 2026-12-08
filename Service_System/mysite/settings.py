@@ -158,13 +158,8 @@ LOGOUT_REDIRECT_URL = '/'
 
 # 검색 조정값 (튜닝할 값은 모두 여기, search/scoring.py의 conf()로 읽음). (잠정) = Unity S1 실제 데이터로 다시 맞출 값
 SEARCH_CONFIG = {
-    # 목격 기록 점수 S = W_ATTR·attr + W_IMG·img (0~1, 검색어에 지정한 속성이 없으면 S = img)
-    'W_ATTR': 0.55,            # 속성 점수 가중치 (잠정)
-    'W_IMG': 0.45,             # 외형 점수 가중치: 검색어 문장 ↔ 크롭 이미지 (잠정)
+    # 목격 기록 점수 S = 검색어에 지정한 인상착의의 가중 평균 (0~1, 사진 임베딩은 쓰지 않음)
     'ATTR_WEIGHTS': None,      # 속성 필드별 가중치. None이면 attributes.json의 score_weights
-    # img = clip((cos(검색어, 이미지) − COS_LO) / (COS_HI − COS_LO), 0, 1). 실제 CLIP 텍스트→이미지 코사인은 0.2~0.35
-    'COS_LO': 0.15,            # 이 코사인 이하는 외형 점수 0 (잠정)
-    'COS_HI': 0.35,            # 이 코사인 이상은 외형 점수 1 (잠정)
     'MIN_SCORE': 0.7,          # 후보·알림 기준 하나: 묶음 최고 S가 이보다 낮으면 후보 아님 (다 빠지면 "유사 후보 없음"),
                                # 새 목격의 S가 이 이상이면 후보에 붙고 = 알림. S1~S3 찾는 사람 최고 S 최소 0.78 (놓치는 수색이 생기면 다시 검토)
     'TIME_MARGIN_MIN': 30,     # 후보 범위(시간 조건만): t_best >= 실종 시각 − 30분

@@ -19,9 +19,8 @@ from . import services
 from .models import Camera, Candidate, CandidateSighting, MapInfo, SearchCase, Sighting
 from .pagination import StandardPagination
 from .permissions import IsAdmin, IsDevice, IsSearcher, is_admin, role_of
-from .serializers import (CameraSerializer, CaseCreateSerializer, EmbeddingSerializer,
-                          SightingSerializer, SightingUploadSerializer, abs_url, alert_json, camera_json, case_json,
-                          iso, route_json, sighting_json)
+from .serializers import (CameraSerializer, CaseCreateSerializer, SightingSerializer, SightingUploadSerializer,
+                          abs_url, alert_json, camera_json, case_json, route_json, sighting_json)
 from .vocab import get_vocab
 
 
@@ -53,7 +52,7 @@ def my_candidates(user):
 
 
 def require_active(case):
-    """발견·종료된 수색은 읽기만 가능 (close·confirm·임베딩 제출은 400)"""
+    """발견·종료된 수색은 읽기만 가능 (close·confirm은 400)"""
     if case.status != 'active':
         raise ValidationError({'detail': '이미 끝난 수색입니다 (발견·종료된 수색은 바꿀 수 없습니다).'})
 
@@ -252,6 +251,7 @@ class CaseListView(generics.ListAPIView):
         ser = CaseCreateSerializer(data=request.data)
         ser.is_valid(raise_exception=True)
         case = ser.save(created_by=request.user)
+        services.rank_case(case)  # 만든 자리에서 그때까지 쌓인 목격으로 후보 목록
         return Response(case_json(case, request, with_candidates=True), status=status.HTTP_201_CREATED)
 
 
@@ -272,33 +272,6 @@ class CaseCloseView(APIView):
         require_active(case)
         services.end_case(case, 'closed')
         return Response(case_json(case, request, with_candidates=True))
-
-
-# ---------------------------------------------------------------- 검색어 임베딩 작업 (에지)
-
-class SearchJobListView(APIView):
-    permission_classes = [IsDevice]
-
-    def get(self, request):
-        st = request.query_params.get('status', 'pending')
-        qs = SearchCase.objects.filter(status='active').order_by('created_at', 'id')
-        if st != 'all':
-            qs = qs.filter(emb_status=st)
-        return Response([{'id': c.pk, 'query_text_en': c.query_text_en, 'created_at': iso(c.created_at)}
-                         for c in qs])
-
-
-class SearchJobEmbeddingView(APIView):
-    permission_classes = [IsDevice]
-
-    def post(self, request, pk):
-        case = get_object_or_404(SearchCase, pk=pk)
-        require_active(case)
-        ser = EmbeddingSerializer(data=request.data)
-        ser.is_valid(raise_exception=True)
-        d = ser.validated_data
-        n = services.set_query_embedding(case, d['emb'], d['emb_model'], d['emb_dim'])
-        return Response({'emb_status': case.emb_status, 'num_candidates': n})
 
 
 # ---------------------------------------------------------------- 후보·동선·이 사람 맞음

@@ -16,8 +16,6 @@ urlpatterns = [
     path('cases/', views.CaseListView.as_view()),
     path('cases/<int:pk>/', views.CaseDetailView.as_view()),
     path('cases/<int:pk>/close/', views.CaseCloseView.as_view()),
-    path('search-jobs/', views.SearchJobListView.as_view()),
-    path('search-jobs/<int:pk>/embedding/', views.SearchJobEmbeddingView.as_view()),
     path('candidates/<int:pk>/route/', views.CandidateRouteView.as_view()),
     path('candidates/<int:pk>/confirm/', views.CandidateConfirmView.as_view()),
     path('alerts/', views.AlertListView.as_view()),

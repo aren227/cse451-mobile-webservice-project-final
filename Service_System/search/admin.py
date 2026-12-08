@@ -22,7 +22,7 @@ class SightingAdmin(admin.ModelAdmin):
     list_filter = ('camera', 'edge_id')
     search_fields = ('track_id', 'description_ko')
     date_hierarchy = 't_best'
-    readonly_fields = ('emb_model', 'emb_dim', 'created_at')
+    readonly_fields = ('created_at',)
 
     @admin.display(description='크롭')
     def thumb(self, obj):
@@ -38,7 +38,7 @@ class CandidateSightingInline(admin.TabularInline):
 
 @admin.register(Candidate)
 class CandidateAdmin(admin.ModelAdmin):
-    list_display = ('id', 'case', 'rank', 'score', 'attr_score', 'emb_score', 'confirmed')
+    list_display = ('id', 'case', 'rank', 'score', 'confirmed')
     list_filter = ('confirmed',)
     raw_id_fields = ('rep_sighting',)
     inlines = [CandidateSightingInline]
@@ -46,7 +46,7 @@ class CandidateAdmin(admin.ModelAdmin):
 
 class CandidateInline(admin.TabularInline):
     model = Candidate
-    fields = ('rank', 'score', 'attr_score', 'emb_score', 'confirmed')
+    fields = ('rank', 'score', 'confirmed')
     readonly_fields = fields
     extra = 0
     show_change_link = True
@@ -54,9 +54,9 @@ class CandidateInline(admin.TabularInline):
 
 @admin.register(SearchCase)
 class SearchCaseAdmin(admin.ModelAdmin):
-    list_display = ('id', 'title', 'status', 'emb_status', 'missing_time', 'created_by', 'created_at')
-    list_filter = ('status', 'emb_status')
-    readonly_fields = ('query_text_en', 'query_emb_model', 'created_at')
+    list_display = ('id', 'title', 'status', 'missing_time', 'created_by', 'created_at')
+    list_filter = ('status',)
+    readonly_fields = ('created_at',)
     inlines = [CandidateInline]
 
 
