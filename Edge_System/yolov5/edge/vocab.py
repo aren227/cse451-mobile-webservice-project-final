@@ -28,6 +28,7 @@ VOCAB = _sentence.load_vocab(COMMON_DIR / "attributes.json")
 UNKNOWN = VOCAB["unknown_value"]
 COLOR_FIELDS = ("top_color", "bottom_color")
 MERGED_COLORS = VOCAB.get("merged_colors", {})  # 어휘에서 뺀 색 → 대신 쓰는 색 (예: navy·brown → black)
+MERGED_VALUES = VOCAB.get("merged_values", {})  # 색이 아닌 필드의 뺀 값 → 대신 쓰는 값 (예: bottom_type jeans → pants)
 
 
 def field_values(field):
@@ -43,16 +44,20 @@ def build_sentence(attrs):
     return _sentence.build_sentence(attrs, VOCAB)
 
 
-def merge_color(field, v):
-    """색 필드의 합친 색(merged_colors)을 대신 쓰는 색으로 (예: navy → black). 다른 값은 그대로."""
-    return MERGED_COLORS.get(v, v) if field in COLOR_FIELDS and isinstance(v, str) else v
+def merge_value(field, v):
+    """어휘에서 뺀 값을 대신 쓰는 값으로: 색은 merged_colors(navy → black), 그 밖은 merged_values(jeans → pants)."""
+    if not isinstance(v, str):
+        return v
+    if field in COLOR_FIELDS:
+        v = MERGED_COLORS.get(v, v)
+    return MERGED_VALUES.get(field, {}).get(v, v)
 
 
 def sanitize(attrs):
-    """VLM 출력 정리: 9개 필드만, 합친 색은 대신 쓰는 색으로, 그래도 어휘에 없는 값은 unknown."""
+    """VLM 출력 정리: 9개 필드만, 합친 값(색·청바지)은 대신 쓰는 값으로, 그래도 어휘에 없는 값은 unknown."""
     out = {}
     for f in FIELDS:
-        v = merge_color(f, attrs.get(f) if isinstance(attrs, dict) else None)
+        v = merge_value(f, attrs.get(f) if isinstance(attrs, dict) else None)
         out[f] = v if v in field_values(f) else UNKNOWN
     return out
 

@@ -70,7 +70,7 @@ BLOG_USERNAME=… BLOG_PASSWORD=… Edge_System/yolov5/.venv/bin/python -m eval.
 |---|---|
 | `api.py` | REST 클라이언트 (토큰, DRF 페이지네이션, cases/route/close) |
 | `export.py` | `GET /api/sightings/` 전체 → JSON (`python -m eval.export --out …`) |
-| `dataset.py` | manifest / gt jsonl / tracks.json 로더 (`INCOMPLETE.txt` 있으면 거부, `--cams` 카메라 제한). GT 속성의 navy·brown 은 읽을 때 black 으로 (`attributes.json` `merged_colors`) |
+| `dataset.py` | manifest / gt jsonl / tracks.json 로더 (`INCOMPLETE.txt` 있으면 거부, `--cams` 카메라 제한). GT 속성의 navy·brown 은 black, jeans 는 pants 로 읽음 (`attributes.json` `merged_colors`·`merged_values`) |
 | `match_gt.py` | 목격 ↔ GT: 같은 카메라·`frame_idx`에서 IoU 최대 인물, IoU ≥ 0.5 → pid. 그 프레임 줄이 없으면 ±2 안 가장 가까운 프레임. `frame_idx`가 없으면 `t_best`로 계산. 데이터셋 카메라·시나리오 시간(±5초)·edge_id 필터 |
 | `detection.py` | 등장 검출률, 등장당 목격 수(중복률), 비매칭 비율 |
 | `attributes.py` | 필드별 정확도·unknown 비율, 혼동 행렬 |

@@ -1,4 +1,4 @@
-from eval.common import collapse, edit_distance, iou, load_vocab, merge_colors, norm_edit_distance
+from eval.common import collapse, edit_distance, iou, load_vocab, merge_values, norm_edit_distance
 from eval.mock_api import attr_score
 
 
@@ -23,13 +23,14 @@ def test_norm_edit_distance_and_collapse():
     assert norm_edit_distance(["c1"], []) == 1.0
 
 
-def test_merge_colors():
+def test_merge_values():
     v = load_vocab()
-    assert "navy" not in v["colors"] and "brown" not in v["colors"]
-    a = {"top_color": "navy", "bottom_color": "brown", "gender": "male", "hat": "navy"}
-    assert merge_colors(a, v) == {"top_color": "black", "bottom_color": "black", "gender": "male", "hat": "navy"}
-    assert a["top_color"] == "navy"                     # 사본을 돌려줌
-    assert merge_colors({}, v) == {} and merge_colors(None, v) is None
+    assert "navy" not in v["colors"] and "brown" not in v["colors"] and "jeans" not in v["fields"]["bottom_type"]["values"]
+    a = {"top_color": "navy", "bottom_color": "brown", "gender": "male", "hat": "navy", "bottom_type": "jeans"}
+    assert merge_values(a, v) == {"top_color": "black", "bottom_color": "black", "gender": "male", "hat": "navy",
+                                  "bottom_type": "pants"}
+    assert a["top_color"] == "navy" and a["bottom_type"] == "jeans"   # 사본을 돌려줌
+    assert merge_values({}, v) == {} and merge_values(None, v) is None
 
 
 def test_attr_score_counts_exact_matches():

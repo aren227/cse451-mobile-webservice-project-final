@@ -2,7 +2,7 @@
 
     python -m edge.bench_vlm --crops runs/crops --labels labels.json --models qwen3-vl:4b-instruct,gemma3:4b
 labels.json 형식: {"파일명.jpg": {"gender": "male", "top_color": "gray", ... (모르는 필드는 null 또는 생략)}}
-정답의 합친 색(attributes.json merged_colors, 예: navy·brown)은 대신 쓰는 색(black)으로 바꿔 비교. 점수는 완전 일치만.
+정답의 합친 값(attributes.json merged_colors·merged_values, 예: navy·brown → black, jeans → pants)은 대신 쓰는 값으로 바꿔 비교. 점수는 완전 일치만.
 모델은 한 번에 하나만 올리고, 끝나면 내림 (keep_alive=0) → 메모리 절약.
 """
 import argparse
@@ -15,7 +15,7 @@ import cv2
 import numpy as np
 
 from .attributes import OllamaVLM
-from .vocab import FIELDS, UNKNOWN, merge_color
+from .vocab import FIELDS, UNKNOWN, merge_value
 
 
 def bench_model(model, files, labels, args):
@@ -42,7 +42,7 @@ def bench_model(model, files, labels, args):
     if labels:
         acc = {}
         for f in FIELDS:
-            pairs = [(merge_color(f, labels[r["file"]][f]), r["attrs"][f]) for r in rows
+            pairs = [(merge_value(f, labels[r["file"]][f]), r["attrs"][f]) for r in rows
                      if r["file"] in labels and labels[r["file"]].get(f) is not None]
             if pairs:
                 acc[f] = round(sum(g == p for g, p in pairs) / len(pairs), 3)

@@ -95,7 +95,7 @@ cp ../common/attributes.json ../common/sentence.py search/vocab/
 
 ## 검색 조정값
 
-목격 기록 점수 S = 검색어에 지정한 항목 중 목격 값이 똑같은 항목의 비율. 항목별 가중치·부분 점수 없음, 남색·갈색은 검정으로 합침 (D10).
+목격 기록 점수 S = 검색어에 지정한 항목 중 목격 값이 똑같은 항목의 비율. 항목별 가중치·부분 점수 없음, 남색·갈색은 검정으로(D10), 청바지는 긴바지로(D12) 합침.
 `mysite/settings.py`의 `SEARCH_CONFIG` 한 곳에 모여 있고 `scoring.conf()`로 읽는다. 사진 임베딩(CLIP)은 쓰지 않는다
 (인상착의가 같은 쌍에서 같은 사람과 다른 사람을 가르지 못함, `docs/report/decisions.md` D9).
 

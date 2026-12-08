@@ -29,10 +29,19 @@ def unknown_value():
     return get_vocab()['unknown_value']
 
 
-def merge_colors(attrs):
-    """어휘에서 뺀 색(남색·갈색)을 합친 색(검정)으로 (옛 에지·앱·기록 호환). 다른 값은 그대로"""
-    merged = get_vocab().get('merged_colors', {})
-    return {f: (merged.get(v, v) if f in COLOR_FIELDS and isinstance(v, str) else v) for f, v in (attrs or {}).items()}
+def merge_value(field, v):
+    """어휘에서 뺀 값 → 합친 값 (옛 에지·앱·기록 호환). 색: merged_colors(남색·갈색 → 검정), 그 밖: merged_values(청바지 → 긴바지)"""
+    if not isinstance(v, str):
+        return v
+    vocab = get_vocab()
+    if field in COLOR_FIELDS:
+        v = vocab.get('merged_colors', {}).get(v, v)
+    return vocab.get('merged_values', {}).get(field, {}).get(v, v)
+
+
+def merge_values(attrs):
+    """속성 사본에 merge_value 적용. 다른 값은 그대로"""
+    return {f: merge_value(f, v) for f, v in (attrs or {}).items()}
 
 
 def build_sentence(attrs):

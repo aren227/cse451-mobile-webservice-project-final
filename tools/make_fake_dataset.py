@@ -28,13 +28,19 @@ COLOR_BGR = {
     "orange": (30, 130, 245), "yellow": (40, 215, 240), "green": (60, 150, 50), "blue": (200, 120, 40),
     "purple": (140, 50, 120), "pink": (180, 140, 245), "beige": (160, 200, 225),
 }
-# 어휘에서 뺀 색 → 대신 쓰는 색 (navy·brown → black). persons.json(Unity 와 공유)은 아직 뺀 색을 씀
-MERGED_COLORS = json.load(open(REPO / "common" / "attributes.json", encoding="utf-8"))["merged_colors"]
+# 어휘에서 뺀 값 → 대신 쓰는 값 (색 navy·brown → black, bottom_type jeans → pants). persons.json(Unity 와 공유)은 아직 뺀 값을 씀
+_VOCAB = json.load(open(REPO / "common" / "attributes.json", encoding="utf-8"))
+MERGED_COLORS, MERGED_VALUES = _VOCAB["merged_colors"], _VOCAB.get("merged_values", {})
 
 
-def merge_colors(attrs):
-    """인물 속성의 뺀 색을 대신 쓰는 색으로 바꾼 사본 → 가짜 데이터셋의 GT·그림은 지금 어휘만 씀"""
-    return {k: MERGED_COLORS.get(v, v) if k in ("top_color", "bottom_color") else v for k, v in attrs.items()}
+def merge_values(attrs):
+    """인물 속성의 뺀 값을 대신 쓰는 값으로 바꾼 사본 → 가짜 데이터셋의 GT·그림은 지금 어휘만 씀"""
+    out = {}
+    for k, v in attrs.items():
+        if k in ("top_color", "bottom_color"):
+            v = MERGED_COLORS.get(v, v)
+        out[k] = MERGED_VALUES.get(k, {}).get(v, v)
+    return out
 SKIN = (150, 180, 225)
 CAM_NAMES = ["중앙공원 입구", "버스정류장 앞", "시장 입구", "편의점 앞", "주민센터 앞", "학교 정문", "주차장 입구", "도서관 앞"]
 # 기본 인물 순서: 타깃 → 헷갈리는 인물 → 일반
@@ -407,7 +413,7 @@ def main():
 
     catalog = {p["pid"]: p for p in json.load(open(args.persons_json, encoding="utf-8"))["persons"]}
     pids = args.pids.split(",") if args.pids else DEFAULT_PIDS[: args.num_persons]
-    persons = [{"pid": pid, "role": catalog[pid]["role"], "attributes": merge_colors(catalog[pid]["attributes"])}
+    persons = [{"pid": pid, "role": catalog[pid]["role"], "attributes": merge_values(catalog[pid]["attributes"])}
                for pid in pids]
     if not any(p["role"] == "target" for p in persons):
         persons[0]["role"] = "target"

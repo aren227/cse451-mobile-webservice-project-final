@@ -4,7 +4,7 @@ from django.test import SimpleTestCase
 
 from search import scoring, services
 from search.models import SearchCase, Sighting
-from search.vocab import field_values, merge_colors
+from search.vocab import field_values, merge_values
 from .helpers import QUERY_ATTRS, T0, TARGET_ATTRS, SearchTestCase, cleanup_media, make_camera, make_sighting
 
 
@@ -31,8 +31,16 @@ class AttrScoreTest(SimpleTestCase):
         # VLM이 거의 구분하지 못하는 남색·갈색은 어휘에서 빠지고 검정으로 봄 (옛 에지·앱 호환)
         self.assertNotIn('navy', field_values('top_color'))
         self.assertNotIn('brown', field_values('bottom_color'))
-        self.assertEqual(merge_colors({'top_color': 'navy', 'bottom_color': 'brown', 'gender': 'male'}),
+        self.assertEqual(merge_values({'top_color': 'navy', 'bottom_color': 'brown', 'gender': 'male'}),
                          {'top_color': 'black', 'bottom_color': 'black', 'gender': 'male'})
+
+    def test_jeans_are_merged_into_pants(self):
+        # VLM이 청바지를 33%만 청바지로 읽음 → 어휘에서 빼고 긴바지로 (청바지는 하의 색 파랑으로 구분)
+        self.assertNotIn('jeans', field_values('bottom_type'))
+        self.assertEqual(merge_values({'bottom_type': 'jeans', 'bottom_color': 'blue'}),
+                         {'bottom_type': 'pants', 'bottom_color': 'blue'})
+        # 다른 필드의 같은 글자는 그대로 (합치는 규칙은 필드별)
+        self.assertEqual(merge_values({'top_type': 'jeans'}), {'top_type': 'jeans'})
 
     def test_no_specified_fields(self):
         self.assertEqual(scoring.attr_score({'gender': None}, {'gender': 'male'}), (None, {}))
@@ -121,7 +129,7 @@ class RankingApiTest(SearchTestCase):
         self.walker_ids = []
         for i in range(12):
             attrs = {'gender': 'female', 'age_group': 'young', 'top_type': 'hoodie',
-                     'top_color': ['red', 'blue', 'white'][i % 3], 'bottom_type': 'jeans', 'bottom_color': 'blue'}
+                     'top_color': ['red', 'blue', 'white'][i % 3], 'bottom_type': 'shorts', 'bottom_color': 'blue'}
             cam = list(c.values())[i % 4]
             self.walker_ids.append(make_sighting(cam, T0 + timedelta(seconds=30 * i + 5), attrs).id)
         # 실종 시각보다 한참 전 기록 (시간 필터로 제외)

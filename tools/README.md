@@ -25,7 +25,7 @@ eval/.venv/bin/python tools/make_fake_dataset.py --no-video         # GT만 (빠
 
 - 동서 도로 + 양쪽 인도 + 골목. 카메라는 도로 남/북에 번갈아 (높이 3.5m, 아래로 25°, 세로 화각 62°), 카메라 사이 사각지대 있음.
 - 인물은 `asset-gen/persons.json` 속성으로 그린 단순 사람 모양 (상·하의 색/종류, 모자, 가방, 지팡이·우산). 기본 P01(타깃) + P02/P03/P06(헷갈리는 인물) + 일반 3명.
-  persons.json 의 navy·brown 은 `common/attributes.json` `merged_colors` 대로 black 으로 바꿔 그리고 manifest 에도 black 으로 적는다.
+  persons.json 의 navy·brown 은 black, jeans 는 pants 로 (`common/attributes.json` `merged_colors`·`merged_values`) 바꿔 그리고 manifest 에도 그렇게 적는다.
 - 고정 가림막(키오스크·광고판·화단) + 인물끼리 가림 → `vis`. 화면 밖으로 잘리면 `trunc`.
 - `gt/*.jsonl`(빈 프레임 포함), `tracks.json`(1Hz 궤적, §4.3 규칙의 등장 구간), `manifest.json`, `map.png` 모두 생성. 마지막에 인물별 카메라 순서를 출력.
 - 영상: H.264 yuv420p, 고정 fps, GOP 2초, B-frame 없음.
@@ -72,4 +72,4 @@ eval/.venv/bin/python tools/seed_demo_data.py --server http://127.0.0.1:8010 --d
 - 비밀번호: `--password` 또는 환경변수 `DEMO_PASSWORD`. Django 폴더는 `Service_System/`
 - 수색은 서버가 만들 때 바로 속성으로 순위를 매기므로, 목격을 올린 뒤에는 이 도구·에지가 꺼져 있어도 후보가 나온다. 계속 켜 둘 일은 `--replay-every` 알림 시연뿐
 - 임베딩은 보내지 않는다. 같은 사람 묶기는 서버가 인상착의 9개가 모두 같음 + 이동 가능으로 한다 → 속성에 오류·unknown을 섞은 기록은 따로 후보가 된다
-- GT 의 navy·brown 은 black 으로 바꿔 올린다 (`merged_colors`). 속성 오류는 같은 필드의 다른 값 중 무작위
+- GT 의 navy·brown 은 black, jeans 는 pants 로 바꿔 올린다 (`merged_colors`·`merged_values`). 속성 오류는 같은 필드의 다른 값 중 무작위

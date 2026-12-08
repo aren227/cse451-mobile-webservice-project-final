@@ -134,11 +134,13 @@ def noisy_attrs(gt, vocab, rng, hard):
     p_unknown = 0.30 if hard else 0.04
     p_err = 0.05 if hard else 0.03
     merged = vocab.get("merged_colors", {})  # Unity GT 의 navy·brown → black (어휘에서 뺀 색)
+    merged_v = vocab.get("merged_values", {})  # jeans → pants
     out = {}
     for f in FIELDS:
         g = gt.get(f)
         if f in COLOR_FIELDS:
             g = merged.get(g, g)
+        g = merged_v.get(f, {}).get(g, g)
         r = rng.random()
         if g is None or r < p_unknown:
             out[f] = "unknown"

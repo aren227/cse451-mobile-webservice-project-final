@@ -45,6 +45,13 @@ def test_sanitize_merged_colors():
     assert "Colors: black white gray red orange yellow green blue purple pink beige; for navy, brown answer black." in PROMPT
 
 
+def test_sanitize_merged_jeans():
+    # 청바지는 어휘에서 빠지고 긴바지로 (VLM이 33%만 청바지로 읽음), 프롬프트도 그렇게 안내
+    out = sanitize({"bottom_type": "jeans", "bottom_color": "blue", "top_type": "jeans"})
+    assert out["bottom_type"] == "pants" and out["bottom_color"] == "blue" and out["top_type"] == UNKNOWN
+    assert "bottom_type: pants|shorts|skirt; for jeans answer pants." in PROMPT
+
+
 def test_describe_ko_and_yolo_merge():
     a = VOCAB["sentence"]["test_vectors"][0]["attrs"]
     assert describe_ko(a) == "회색 패딩, 검정 긴바지 차림의 노년(60대+) 남성 (지팡이)"

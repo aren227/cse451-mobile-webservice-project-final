@@ -2,7 +2,7 @@
 import json
 from pathlib import Path
 
-from .common import frame_time, merge_colors, parse_iso
+from .common import frame_time, merge_values, parse_iso
 
 
 class Dataset:
@@ -21,9 +21,9 @@ class Dataset:
         self.resolution = tuple(m["resolution"])
         self.cameras = {c["id"]: c for c in m["cameras"]}
         self.persons = {p["pid"]: p for p in m.get("persons", [])}
-        for p in self.persons.values():  # GT 의 navy·brown 등 → 지금 어휘의 색 (attributes.json merged_colors)
+        for p in self.persons.values():  # GT 의 navy·brown·jeans 등 → 지금 어휘의 값 (attributes.json merged_*)
             if p.get("attributes"):
-                p["attributes"] = merge_colors(p["attributes"])
+                p["attributes"] = merge_values(p["attributes"])
         self.target = m.get("target")
         self.gt = {}  # cam → {f: [obj]}
         for cid in self.cameras:

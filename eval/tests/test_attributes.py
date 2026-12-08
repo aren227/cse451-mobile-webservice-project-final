@@ -42,8 +42,9 @@ def test_gt_merged_colors_converted_at_load(small_ds):
     # Unity GT 는 아직 navy·brown 을 씀 → Dataset 을 읽을 때 black 으로 (속성 정확도·검색어 모두 같은 어휘)
     mp = small_ds.root / "manifest.json"
     m = json.loads(mp.read_text())
-    m["persons"][0]["attributes"].update(top_color="navy", bottom_color="brown")
+    m["persons"][0]["attributes"].update(top_color="navy", bottom_color="brown", bottom_type="jeans")
     mp.write_text(json.dumps(m))
     ds = Dataset(small_ds.root)
     assert ds.attrs("P01")["top_color"] == "black" and ds.attrs("P01")["bottom_color"] == "black"
+    assert ds.attrs("P01")["bottom_type"] == "pants"
     assert ds.attrs("P02")["top_color"] == "pink"

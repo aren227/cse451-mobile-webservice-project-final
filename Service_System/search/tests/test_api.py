@@ -188,10 +188,11 @@ class SightingUploadTest(SearchTestCase):
                 self.assertIn(field, r.json())
         # 어휘에서 뺀 남색·갈색(옛 에지)은 400이 아니라 검정으로 저장
         p = upload_payload('cam03')
-        p['attributes'] = '{"top_color": "navy", "bottom_color": "brown"}'
+        p['attributes'] = '{"top_color": "navy", "bottom_color": "brown", "bottom_type": "jeans"}'
         r = self.device_c.post('/api/sightings/', p, format='multipart')
         self.assertEqual(r.status_code, 201, r.content)
-        self.assertEqual((r.json()['attributes']['top_color'], r.json()['attributes']['bottom_color']), ('black', 'black'))
+        a = r.json()['attributes']
+        self.assertEqual((a['top_color'], a['bottom_color'], a['bottom_type']), ('black', 'black', 'pants'))  # 옛 에지의 청바지 → 긴바지
         Sighting.objects.all().delete()
         p = upload_payload('cam03')
         del p['image']
@@ -260,8 +261,9 @@ class CaseApiTest(SearchTestCase):
         r = self.searcher_c.post('/api/cases/', {'query_attrs': {'shoe': 'red'}}, format='json')
         self.assertEqual(r.status_code, 400)
         # 옛 앱의 남색은 검정으로
-        r = self.searcher_c.post('/api/cases/', {'query_attrs': {'top_color': 'navy'}}, format='json')
-        self.assertEqual((r.status_code, r.json()['query_attrs']['top_color']), (201, 'black'))
+        r = self.searcher_c.post('/api/cases/', {'query_attrs': {'top_color': 'navy', 'bottom_type': 'jeans'}}, format='json')
+        self.assertEqual((r.status_code, r.json()['query_attrs']['top_color'], r.json()['query_attrs']['bottom_type']),
+                         (201, 'black', 'pants'))
         # 인상착의를 하나도 지정하지 않으면 400 ('unknown'은 미지정)
         r = self.searcher_c.post('/api/cases/', {'query_attrs': {'gender': 'unknown'}}, format='json')
         self.assertEqual(r.status_code, 400)

@@ -34,7 +34,6 @@
       "ko": "하의 종류",
       "values": {
         "pants":  {"ko": "긴바지", "en": "{c}pants"},
-        "jeans":  {"ko": "청바지", "en": "{c}jeans"},
         "shorts": {"ko": "반바지", "en": "{c}shorts"},
         "skirt":  {"ko": "치마",   "en": "a {c}skirt"}
       }
@@ -86,6 +85,9 @@
     "navy": "black",
     "brown": "black"
   },
+  "merged_values": {
+    "bottom_type": {"jeans": "pants"}
+  },
   "sentence": {
     "subject": {
       "child":  {"male": "a boy",              "female": "a girl",               "unknown": "a child"},
@@ -100,8 +102,8 @@
         "sentence": "a photo of an elderly man wearing a gray padded jacket and black pants, carrying a cane."
       },
       {
-        "attrs": {"gender": "female", "age_group": "young", "top_type": "hoodie", "top_color": "orange", "bottom_type": "jeans", "bottom_color": "blue", "hat": "cap", "bag": "backpack", "carry": "umbrella"},
-        "sentence": "a photo of a young woman wearing an orange hoodie, blue jeans and a cap, carrying a backpack and an umbrella."
+        "attrs": {"gender": "female", "age_group": "young", "top_type": "hoodie", "top_color": "orange", "bottom_type": "pants", "bottom_color": "blue", "hat": "cap", "bag": "backpack", "carry": "umbrella"},
+        "sentence": "a photo of a young woman wearing an orange hoodie, blue pants and a cap, carrying a backpack and an umbrella."
       },
       {
         "attrs": {"gender": null, "age_group": null, "top_type": null, "top_color": "red", "bottom_type": "skirt", "bottom_color": null},

@@ -3,7 +3,7 @@
 필드별 correct / wrong / unknown / invalid(어휘 밖·누락).
 accuracy = correct / (correct + wrong + invalid)  ("unknown" 제외),
 accuracy_all = correct / 전체. 부분 점수 없음 (완전 일치만 정답).
-GT·예측의 navy·brown 등은 읽을 때 이미 merged_colors 로 바뀌어 있음 (dataset.py, run.py).
+GT·예측의 navy·brown·jeans 등은 읽을 때 이미 merged_colors·merged_values 로 바뀌어 있음 (dataset.py, run.py).
 """
 from collections import defaultdict
 

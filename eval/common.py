@@ -42,17 +42,20 @@ def field_values(vocab, field):
     return list(spec["values"].keys())
 
 
-def merge_colors(attrs, vocab=None):
-    """어휘에서 뺀 색(attributes.json merged_colors, 예: navy·brown)을 대신 쓰는 색(black)으로 바꾼 사본.
-    Unity GT·옛 목격 기록이 아직 뺀 색을 쓰므로 읽을 때 바꾼다. 다른 필드·값은 그대로."""
+def merge_values(attrs, vocab=None):
+    """어휘에서 뺀 값을 대신 쓰는 값으로 바꾼 사본: 색은 merged_colors(navy·brown → black),
+    그 밖은 merged_values(bottom_type jeans → pants). Unity GT·옛 목격 기록이 아직 뺀 값을 쓰므로 읽을 때 바꾼다."""
     if not attrs:
         return attrs
-    merged = (vocab or load_vocab()).get("merged_colors", {})
+    vocab = vocab or load_vocab()
+    colors, values = vocab.get("merged_colors", {}), vocab.get("merged_values", {})
     out = dict(attrs)
-    for f in COLOR_FIELDS:
-        v = out.get(f)
-        if isinstance(v, str) and v in merged:
-            out[f] = merged[v]
+    for f, v in attrs.items():
+        if not isinstance(v, str):
+            continue
+        if f in COLOR_FIELDS:
+            v = colors.get(v, v)
+        out[f] = values.get(f, {}).get(v, v)
     return out
 
 

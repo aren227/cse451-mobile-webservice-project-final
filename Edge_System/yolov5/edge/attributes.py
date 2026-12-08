@@ -6,7 +6,7 @@ import logging
 import cv2
 import requests
 
-from .vocab import FIELDS, MERGED_COLORS, UNKNOWN, VOCAB, json_schema, sanitize
+from .vocab import FIELDS, MERGED_COLORS, MERGED_VALUES, UNKNOWN, VOCAB, field_values, json_schema, sanitize
 
 log = logging.getLogger("edge.vlm")
 
@@ -20,11 +20,17 @@ def _color_line():
     return f"Colors: {' '.join(VOCAB['colors'])}{hints}."
 
 
+def _bottom_line():
+    """하의 종류 목록 + 뺀 값은 어떤 값으로 답할지 (예: for jeans answer pants)"""
+    hints = "".join(f"; for {src} answer {dst}" for src, dst in MERGED_VALUES.get("bottom_type", {}).items())
+    return f"bottom_type: {'|'.join(field_values('bottom_type'))}{hints}."
+
+
 # 지시문은 system 메시지로 → 매 호출 같은 앞부분이라 Ollama가 캐시함 (이미지 토큰만 새로 계산)
 PROMPT = f"""Extract appearance attributes of the ONE pedestrian in the CCTV crop. Use only allowed values; "unknown" if not visible.
 gender: male|female. age_group: child(0-12)|young(13-39)|middle(40-59)|senior(60+).
 top_type (outermost): tshirt|shirt|hoodie|jacket(windbreaker,suit jacket)|padding(puffer)|coat|cardigan.
-bottom_type: pants|jeans|shorts|skirt. hat: none|cap|beanie|hat(brimmed,bucket).
+{_bottom_line()} hat: none|cap|beanie|hat(brimmed,bucket).
 bag: none|backpack|handbag|shoulder(crossbody)|suitcase. carry: none|cane|umbrella.
 {_color_line()}
 Reply with compact one-line JSON."""

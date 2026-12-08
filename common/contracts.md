@@ -33,6 +33,7 @@
 
 - 필드: `gender, age_group, top_type, top_color, bottom_type, bottom_color, hat, bag, carry`
 - 색 필드(`top_color`, `bottom_color`)는 `colors` 팔레트 11색 사용. 남색·갈색은 VLM이 거의 구분하지 못해(정답률 12~14%, 대부분 검정으로 읽음) 뺐다: `merged_colors`(`navy`→`black`, `brown`→`black`)로 정답·옛 기록·어휘 밖 VLM 답을 바꾼다 (decisions D10)
+- `bottom_type`은 `pants`·`shorts`·`skirt` 3개. 청바지는 VLM이 33%만 청바지로 읽어(나머지는 긴바지) 뺐다: `merged_values`(`bottom_type`: `jeans`→`pants`)로 같은 방식으로 바꾸고, 청바지는 하의 색(파랑)으로 구분한다 (decisions D12)
 - `hat`, `bag`, `carry`는 `"none"`이 정상 값(없음)
 - VLM 출력에서는 각 필드에 `"unknown"`(안 보임/판단 불가) 허용. 정답·검색어에는 `"unknown"` 대신 `null`(미지정)
 - 부분 점수·항목별 가중치는 없다: 값이 똑같으면 맞음, 다르거나 `unknown`이면 안 맞음
