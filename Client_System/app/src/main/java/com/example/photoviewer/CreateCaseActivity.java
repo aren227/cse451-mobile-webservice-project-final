@@ -22,7 +22,7 @@ import java.util.TimeZone;
 
 /**
  * 2. 수색 생성 폼: 인상착의 9개·실종 시각 → [검색](POST /api/cases/) → 바로 후보 화면.
- * 에지가 검색어 임베딩을 보내기 전까지의 "대기" 표시와 자동 새로고침은 후보 화면이 맡는다.
+ * 서버가 만들면서 바로 순위를 매기므로 기다릴 것이 없다 (새 목격 반영은 후보 화면의 자동 새로고침).
  * 앱은 세로 고정이라 화면 회전으로 폼이 다시 만들어지지 않는다 (AndroidManifest).
  */
 public class CreateCaseActivity extends BaseActivity {
@@ -181,7 +181,7 @@ public class CreateCaseActivity extends BaseActivity {
         btnSearch.setEnabled(false);  // 응답 전 두 번 눌러 수색이 두 개 생기지 않게
         ApiClient.async(this, () -> ApiClient.createCase(this, title, attrs, missingTime), c -> {
             MonitorService.start(this);  // 새 목격 알림 폴링
-            // 결과(또는 "임베딩 대기")는 후보 화면이 보여 주고 스스로 새로고침함
+            // 순위는 이미 나와 있음. 후보 화면이 다시 읽어 보여 주고, 진행 중이면 스스로 새로고침함
             startActivity(new Intent(this, CandidatesActivity.class)
                     .putExtra(CandidatesActivity.EXTRA_CASE_ID, c.id));
             finish();

@@ -99,8 +99,7 @@ public class PersonDetailActivity extends BaseActivity {
         boolean active = "active".equals(searchCase.status);
         setTitleText("인물 상세 · " + c.rank + "위 " + Ui.pct(c.score)
                 + (active ? "" : " (" + Ui.statusKo(searchCase.status) + ")"));
-        textSummary.setText("유사도 " + Ui.pct(c.score) + " (속성 " + Ui.pct(c.attrScore)
-                + " · 외형 " + Ui.pct(c.embScore) + ") · 목격 " + c.numSightings + "회"
+        textSummary.setText("유사도 " + Ui.pct(c.score) + " · 목격 " + c.numSightings + "회"
                 + (c.confirmed ? " · 확인됨 (실종자)" : ""));
         Models.Sighting rep = c.repSighting;
         Ui.bindAttrChips(chips, searchCase.queryAttrs, c.matchedAttrs, rep == null ? null : rep.attributes);

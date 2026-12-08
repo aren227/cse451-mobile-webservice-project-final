@@ -256,9 +256,8 @@ public class MainActivity extends BaseActivity {
             Integer n = unseen.get(id);
             h.badge.setVisibility(n != null && n > 0 ? View.VISIBLE : View.GONE);
             h.badge.setText("새 알림 " + n);
-            h.status.setText(Ui.statusKo(status) + " · " + Ui.embKo(c.embStatus));
-            h.status.setTextColor(ContextCompat.getColor(MainActivity.this,
-                    "active".equals(status) ? R.color.primary : "found".equals(status) ? R.color.chip_match : R.color.text_sub));
+            h.status.setText(Ui.statusKo(status));
+            h.status.setTextColor(Ui.statusColor(MainActivity.this, status));
             h.query.setText(Vocab.describe(c.queryAttrs));
             StringBuilder meta = new StringBuilder();
             if (c.missingTime != null) {

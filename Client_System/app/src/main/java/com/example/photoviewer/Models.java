@@ -108,12 +108,11 @@ final class Models {
         }
     }
 
-    /** Case (수색). 목록(GET /api/cases/)에는 candidates가 없음 → 빈 목록 */
+    /** Case (수색). 만들 때 서버가 바로 순위를 매김. 목록(GET /api/cases/)에는 candidates가 없음 → 빈 목록 */
     static final class SearchCase {
         final int id;
         final String title;
         final String status;                   // active / found / closed
-        final String embStatus;                // pending / ready
         final Map<String, String> queryAttrs;  // 찾는 사람 인상착의 (미지정 필드는 null)
         final String missingTime, createdAt;   // 실종 시각은 없으면 null
         final List<Candidate> candidates;      // 순위순
@@ -122,7 +121,6 @@ final class Models {
             id = o.optInt("id");
             title = o.optString("title");
             status = str(o, "status");
-            embStatus = str(o, "emb_status");
             queryAttrs = strMap(o.optJSONObject("query_attrs"));
             missingTime = str(o, "missing_time");
             createdAt = str(o, "created_at");
@@ -137,7 +135,7 @@ final class Models {
     /** Candidate (후보 = 같은 사람으로 묶은 목격 기록들) */
     static final class Candidate {
         final int id, rank, numSightings;
-        final double score, attrScore, embScore;   // 0~1
+        final double score;                        // 인상착의 일치 점수 0~1
         final Map<String, String> matchedAttrs;    // 필드 → match / partial / mismatch / unknown (검색어에 지정한 필드만)
         final Sighting repSighting, lastSighting;  // 대표 목격·마지막 목격, 없으면 null
         final boolean confirmed;                   // "이 사람 맞음"으로 고른 후보
@@ -147,8 +145,6 @@ final class Models {
             rank = o.optInt("rank");
             numSightings = o.optInt("num_sightings");
             score = o.optDouble("score");
-            attrScore = o.optDouble("attr_score");
-            embScore = o.optDouble("emb_score");
             matchedAttrs = strMap(o.optJSONObject("matched_attrs"));
             repSighting = Sighting.from(o.optJSONObject("rep_sighting"));
             lastSighting = Sighting.from(o.optJSONObject("last_sighting"));

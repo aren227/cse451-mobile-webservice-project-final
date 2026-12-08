@@ -72,9 +72,10 @@ final class Ui {
         return String.valueOf(status);
     }
 
-    /** emb_status → 표시. 에지가 검색어 임베딩을 보내야(ready) 순위가 나옴 */
-    static String embKo(String embStatus) {
-        return "ready".equals(embStatus) ? "검색 완료" : "임베딩 대기 (에지 응답 전)";
+    /** 수색 상태 글자색: 진행 중 = 파랑, 발견 = 초록, 종료 = 회색 (목록·후보 화면 공용) */
+    static int statusColor(Context c, String status) {
+        return ContextCompat.getColor(c, "active".equals(status) ? R.color.primary
+                : "found".equals(status) ? R.color.chip_match : R.color.text_sub);
     }
 
     /**

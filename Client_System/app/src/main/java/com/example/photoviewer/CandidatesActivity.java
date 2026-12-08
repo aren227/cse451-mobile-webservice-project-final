@@ -15,7 +15,6 @@ import android.widget.TextView;
 
 import androidx.annotation.NonNull;
 import androidx.appcompat.app.AlertDialog;
-import androidx.core.content.ContextCompat;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
@@ -28,7 +27,6 @@ import java.util.List;
 public class CandidatesActivity extends BaseActivity {
     static final String EXTRA_CASE_ID = "case_id";
     static final String EXTRA_ALERT_ID = "alert_id";  // 알림을 눌러 열었을 때
-    private static final long PENDING_RELOAD_MS = 3000;
     private static final long LIVE_RELOAD_MS = 10000;  // 진행 중 수색: 새 목격이 후보에 붙거나 새 후보가 생기므로
 
     private int caseId;
@@ -120,11 +118,10 @@ public class CandidatesActivity extends BaseActivity {
     private void bind(Models.SearchCase c) {
         searchCase = c;
         String status = c.status;
-        boolean ready = "ready".equals(c.embStatus);
         setTitleText(c.title);
         textQuery.setText("찾는 사람: " + Vocab.describe(c.queryAttrs));
-        textMode.setText("후보 " + c.candidates.size() + "명 · " + Ui.statusKo(status) + " · " + Ui.embKo(c.embStatus));
-        textMode.setTextColor(ContextCompat.getColor(this, ready ? R.color.chip_match : R.color.accent));
+        textMode.setText("후보 " + c.candidates.size() + "명 · " + Ui.statusKo(status));
+        textMode.setTextColor(Ui.statusColor(this, status));
         StringBuilder meta = new StringBuilder();
         if (c.missingTime != null) {
             meta.append("실종 ").append(Ui.minute(c.missingTime)).append(" · ");
@@ -138,18 +135,18 @@ public class CandidatesActivity extends BaseActivity {
         boolean active = "active".equals(status);
         if (cands.isEmpty()) {
             textStatus.setVisibility(View.VISIBLE);
-            // 임베딩을 받아 순위를 매겼는데 후보가 없으면 = 기준 점수를 넘는 목격이 없음 (contracts §5.3)
-            textStatus.setText(!ready ? (active ? "검색어 임베딩 대기 중… (에지가 켜져 있어야 후보가 나옵니다)"
-                    : "검색 결과가 나오기 전에 끝난 수색입니다")
-                    : "유사 후보 없음\n찾는 사람: " + Vocab.describe(c.queryAttrs)
-                    + "\n시간 범위 안에서 기준 점수를 넘는 목격이 없습니다. 새 목격이 기준을 넘으면 여기에 추가됩니다.");
+            // 수색을 만들 때 바로 순위를 매기므로 비어 있으면 = 기준 점수를 넘는 목격이 없음 (contracts §5.3).
+            // 새 목격은 진행 중인 수색에만 붙음
+            textStatus.setText("유사 후보 없음\n찾는 사람: " + Vocab.describe(c.queryAttrs)
+                    + "\n시간 범위 안에서 기준 점수를 넘는 목격이 없습니다."
+                    + (active ? " 새 목격이 기준을 넘으면 여기에 추가됩니다." : ""));
         } else {
             textStatus.setVisibility(View.GONE);
         }
         invalidateOptionsMenu();
-        // 자동 새로고침: 임베딩이 아직이면 에지가 보낼 때까지 3초마다, 진행 중이면 새 목격 반영을 위해 10초마다
+        // 자동 새로고침: 진행 중이면 새 목격 반영을 위해 10초마다
         if (resumed && active) {
-            handler.postDelayed(reload, ready ? LIVE_RELOAD_MS : PENDING_RELOAD_MS);
+            handler.postDelayed(reload, LIVE_RELOAD_MS);
         }
     }
 
@@ -230,8 +227,7 @@ public class CandidatesActivity extends BaseActivity {
             h.score.setText(Ui.pct(cand.score));
             h.score.setTextColor(Ui.scoreColor(CandidatesActivity.this, cand.score));
             h.confirmed.setVisibility(cand.confirmed ? View.VISIBLE : View.GONE);
-            h.detail.setText("속성 " + Ui.pct(cand.attrScore) + " · 외형 " + Ui.pct(cand.embScore)
-                    + " · 목격 " + cand.numSightings + "회");
+            h.detail.setText("목격 " + cand.numSightings + "회");  // 유사도 %는 순위 옆 큰 글씨
             Ui.bindAttrChips(h.chips, searchCase == null ? null : searchCase.queryAttrs,
                     cand.matchedAttrs, rep == null ? null : rep.attributes);
             if (last != null) {
