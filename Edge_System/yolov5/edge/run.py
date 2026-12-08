@@ -1,11 +1,11 @@
-"""에지 진입점: 설정 로드 → 입력·검출·추적·AI(+업로드)·search-job·지표 워커 실행.
+"""에지 진입점: 설정 로드 → 입력·검출·추적·AI(+업로드)·지표 워커 실행.
 
     cd Edge_System/yolov5 && python -m edge.run --config edge/config.yaml
 
 구조:
   FrameSource ×N (스레드) → 검출 루프(메인 스레드, 카메라 배치 YOLOv5) → 카메라별 추적·이벤트·베스트샷
   → 크롭 큐(품질 높은 것부터) → AI 워커(VLM + CLIP → POST /api/sightings/)
-  SearchJobWorker (독립, CLIP 텍스트 인코더 공유) / Metrics (10초마다)
+  Metrics (10초마다)
 """
 import argparse
 import json
@@ -25,7 +25,6 @@ from .embedder import ClipEmbedder
 from . import preview
 from .events import CameraEvents
 from .metrics import Metrics
-from .search_jobs import SearchJobWorker
 from .sources import FileSource, RtspSource
 from .timeutil import parse_iso
 from .uploader import ApiClient, AuthError
@@ -93,7 +92,6 @@ def main():
     ap.add_argument("--edge-id", help="설정의 edge_id 덮어쓰기 (평가 실행마다 다르게, 예: edge-eval-S1)")
     ap.add_argument("--cameras", help="이 에지가 맡을 카메라만 (쉼표 구분, 예: cam01,cam02)")
     ap.add_argument("--max-sec", type=float, default=0, help="이 시간(초) 후 종료 (처리량 측정용)")
-    ap.add_argument("--linger", type=float, default=0, help="파일 처리 후 search-job 워커를 더 유지할 시간(초)")
     ap.add_argument("--show", action="store_true", help="미리보기 창 (bbox·track_id·클래스·카메라·시각), q로 종료")
     ap.add_argument("--all-classes", action="store_true", help="COCO 80클래스 전부 검출·표시·로그 (요구조건 1-2 증빙)")
     ap.add_argument("--log-level", default="INFO")
@@ -110,6 +108,8 @@ def main():
     if args.cameras:
         keep = set(args.cameras.split(","))
         cams = [c for c in cams if c["id"] in keep]
+    if not cams:
+        raise SystemExit("맡을 카메라 없음: 설정의 cameras·manifest와 --cameras 값을 확인")
     log.info("edge_id=%s run_id=%s mode=%s cameras=%s", edge_id, run_id, mode, [c["id"] for c in cams])
 
     # ---- 시작 전 확인: 서버 계정, Ollama (모델 로드 전에 설정 오류를 바로 알림) ----
@@ -150,13 +150,6 @@ def main():
     embedder = ClipEmbedder(**(cfg.get("clip") or {}))
     log.info("CLIP 로드 %.1fs (%s, dim=%d)", time.perf_counter() - t0, embedder.emb_model, embedder.emb_dim)
 
-    # ---- 서버 (search-job) ----
-    jcfg = cfg.get("search_jobs") or {}
-    jobs = None
-    if upload_on and jcfg.get("enabled", True):
-        jobs = SearchJobWorker(ApiClient(client.host, timeout=client.timeout), embedder, stop,
-                               float(jcfg.get("interval", 2.0)))
-
     # ---- 입력·이벤트 ----
     ecfg = dict(cfg.get("events") or {})
     ccfg = cfg.get("crop") or {}
@@ -184,7 +177,7 @@ def main():
             frame_width=ccfg.get("frame_width", 640), **ecfg)
 
     ai = AIWorker(crops, vlm, embedder, client if upload_on else None, metrics, edge_id, stop)
-    workers = [metrics, ai] + ([jobs] if jobs else []) + sources
+    workers = [metrics, ai] + sources
     for w in workers:
         w.start()
 
@@ -244,16 +237,11 @@ def main():
         drain = None if mode == "file" else float(cfg.get("drain_timeout", 300))
         wait_until(lambda: crops.pending() == 0, drain, stop,
                    lambda: log.info("마무리: 크롭 %d개 남음 (VLM 처리 중)", crops.pending()))
-        if args.linger and jobs:
-            log.info("search-job 워커 %.0f초 더 유지", args.linger)
-            stop.wait(args.linger)
     except KeyboardInterrupt:
         log.warning("마무리 중 강제 종료 (Ctrl+C)")
     finally:
         stop.set()
         ai.join(timeout=15)  # 처리 중인 크롭 1개는 마무리
-        if jobs:
-            jobs.join(timeout=5)
         metrics.stop()
         if crops.pending():
             log.warning("미처리 크롭 %d개를 버림 → 목격 기록 누락 (평가라면 다시 실행할 것)", crops.pending())
@@ -267,11 +255,8 @@ def main():
                  "upload_failed=%d dropped_crops=%d", cam, v.get("frames_read", 0), v.get("frames_detected", 0),
                  v.get("tracks_started", 0), v.get("vlm_calls", 0), mean(v, "vlm_sec"), v.get("sightings_sent", 0),
                  mean(v, "upload_latency"), v.get("upload_failed", 0), v.get("crops_dropped", 0))
-    if jobs:
-        log.info("요약: search-job 처리 %d건", jobs.done)
-    fatal = ai.fatal or (jobs.fatal if jobs else None)
-    if fatal:
-        raise SystemExit(f"설정 오류로 종료: {fatal}")
+    if ai.fatal:
+        raise SystemExit(f"설정 오류로 종료: {ai.fatal}")
 
 
 if __name__ == "__main__":

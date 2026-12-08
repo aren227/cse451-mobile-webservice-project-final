@@ -1,6 +1,9 @@
-"""CLIP 임베딩 (open_clip, MPS) + base64 인코딩 (contracts §3). 이미지 = 크롭 외형, 텍스트 = search-job 검색어."""
+"""CLIP 임베딩 (open_clip, MPS) + base64 인코딩 (contracts §3).
+
+이미지 = 크롭 외형 (목격 기록마다 업로드, 서버가 같은 사람 묶기에 씀).
+텍스트 = bench_sim.py 측정용만. 검색은 서버가 속성만으로 하므로 에지 실행 중에는 안 씀.
+"""
 import base64
-import threading
 
 import cv2
 import numpy as np
@@ -34,7 +37,6 @@ class ClipEmbedder:
         self.model.eval().to(self.device)
         self.tokenizer = open_clip.get_tokenizer(model)
         self.emb_model = f"open_clip:{model}:{pretrained}"
-        self.lock = threading.Lock()  # AI 워커와 search-job 워커가 같이 씀
         with torch.no_grad():
             self.emb_dim = int(self.model.encode_text(self.tokenizer(["a"]).to(self.device)).shape[-1])
 
@@ -50,13 +52,9 @@ class ClipEmbedder:
     def image(self, bgr):
         rgb = cv2.cvtColor(self.pad_square(bgr), cv2.COLOR_BGR2RGB)
         x = self.preprocess(Image.fromarray(rgb)).unsqueeze(0).to(self.device)
-        with self.lock:
-            v = self.model.encode_image(x)[0].float().cpu().numpy()
-        return l2norm(v)
+        return l2norm(self.model.encode_image(x)[0].float().cpu().numpy())
 
     @torch.no_grad()
     def text(self, s):
-        tok = self.tokenizer([s]).to(self.device)
-        with self.lock:
-            v = self.model.encode_text(tok)[0].float().cpu().numpy()
-        return l2norm(v)
+        """문장 → 텍스트 임베딩 (bench_sim.py 측정용)"""
+        return l2norm(self.model.encode_text(self.tokenizer([s]).to(self.device))[0].float().cpu().numpy())

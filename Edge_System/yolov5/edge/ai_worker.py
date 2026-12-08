@@ -83,7 +83,7 @@ class AIWorker(threading.Thread):
         desc, sentence = describe_ko(merged), build_sentence(merged)
 
         t0 = time.perf_counter()
-        emb_img = self.embedder.image(job.crop)  # 외형 (문장 텍스트 임베딩은 안 보냄: 속성 점수와 같은 정보)
+        emb_img = self.embedder.image(job.crop)  # 외형 → 서버가 같은 사람 묶기에 씀 (검색은 속성만, 텍스트 임베딩 없음)
         clip_ms = (time.perf_counter() - t0) * 1000
         log.info("속성 %s VLM %.2fs CLIP %.0fms → %s | %s", job.track_id, vlm_sec, clip_ms, sentence, desc)
 

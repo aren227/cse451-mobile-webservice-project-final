@@ -205,9 +205,6 @@ class FakeEmbedder:
     def image(self, bgr):
         return l2norm(np.ones(512))
 
-    def text(self, s):
-        return l2norm(np.arange(1, 513))
-
 
 def crop_job(frame_idx=2886, track_id="edge-1:cam03:a3f2-57"):
     return CropJob(cam="cam03", track_id=track_id, t_start=file_time(T0, 2850, 15),

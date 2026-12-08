@@ -73,10 +73,6 @@ clip:
   pretrained: laion2b_s34b_b79k
   device: mps
 
-search_jobs:
-  enabled: true
-  interval: 2              # 초
-
 metrics:
   path: runs/edge/edge_metrics.jsonl
   interval: 10             # 초

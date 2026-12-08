@@ -2,12 +2,15 @@
 
 CCTV 영상(파일 또는 RTSP) → YOLOv5 사람·소지품 검출 → 카메라별 추적 → 트랙 시작/종료(Change Detection)
 → 트랙마다 베스트샷 1장 → VLM 속성(Ollama) + CLIP 이미지 임베딩 → 서버 업로드 (`POST /api/sightings/`).
-검색어 임베딩 작업(`/api/search-jobs/`)도 여기서 처리한다. 형식은 `common/contracts.md` 기준.
+형식은 `common/contracts.md` 기준.
+
+검색은 서버가 속성만으로 하고 사건을 등록하면 바로 순위를 매긴다. 그래서 에지는 검색어를 받지 않는다
+(예전의 검색어 임베딩 작업 폴링과 CLIP 텍스트 임베딩은 삭제). CLIP 이미지 임베딩은 서버가 같은 사람 묶기에 쓰므로 그대로 보낸다.
 
 ```
 FrameSource ×N (스레드) → 검출 루프(카메라 배치 YOLOv5, MPS) → 카메라별 Tracker → 이벤트·베스트샷
   → 크롭 큐(품질 높은 것부터 꺼냄, RTSP는 넘치면 가장 낮은 것 버림) → AI 워커(VLM + CLIP → 업로드, 짧게 재시도)
-SearchJobWorker (2초 폴링, CLIP 텍스트 인코더 공유) / Metrics (10초마다 edge_metrics.jsonl)
+Metrics (10초마다 edge_metrics.jsonl)
 ```
 
 | 파일 | 역할 |
@@ -19,13 +22,13 @@ SearchJobWorker (2초 폴링, CLIP 텍스트 인코더 공유) / Metrics (10초�
 | `events.py` | 트랙 시작/종료 이벤트, 업로드 조건(≥1초, 최대 높이 ≥80px), 20초 넘는 트랙 중간 전송 |
 | `bestshot.py` | 품질 점수(크기×conf×완전성×(1−겹침)), 트랙별 최고 1장(F3, `events.shot_policy: first`면 첫 프레임 = 적용 전 비교용), 크롭(10% 여유, 세로 256)·프레임(가로 640, bbox) |
 | `attributes.py` | `OllamaVLM`(JSON 스키마 enum 강제, temperature 0) / `NullVLM`(VLM 없이) — 같은 메서드 `extract`·`check` |
-| `embedder.py` | open_clip ViT-B-32 임베딩(이미지 = 크롭 외형, 텍스트 = search-job 검색어), base64 float32 LE |
+| `embedder.py` | open_clip ViT-B-32 크롭 이미지 임베딩, base64 float32 LE (텍스트 임베딩은 `bench_sim.py` 측정용만) |
 | `ai_worker.py` | 크롭 큐(`CropQueue`, 품질 높은 것부터) + AI 워커 스레드(VLM·CLIP·multipart 필드·업로드) |
 | `uploader.py` | 토큰 인증 클라이언트(`ApiClient`) + `post_sighting`(`POST /api/sightings/`, 1·2·4초 재시도) |
-| `search_jobs.py` | 검색어 → CLIP 텍스트 임베딩 → `POST /api/search-jobs/{id}/embedding/` |
 | `metrics.py` | contracts §6 지표 |
 | `vocab.py` | `common/attributes.json` + `common/sentence.py` 직접 사용 |
 | `bench_vlm.py` | VLM 모델 비교 (필드별 정확도·지연시간) |
+| `bench_sim.py` | 검색 점수 근거 측정 (속성 점수 vs CLIP 문장·사진 코사인, 사진끼리 같은 사람 판정). 오프라인 도구 |
 | `tests/` | 단위 테스트, 서버 스텁, 합성 테스트 영상 생성기 |
 
 ## 설치
@@ -53,16 +56,15 @@ EDGE_PASSWORD=<device 계정 비밀번호> .venv/bin/python -m edge.run --config
 - `track_id = {edge_id}:{camera_id}:{run_id}-{n}` (예: `edge-1:cam03:a3f2-57`). `run_id`는 실행마다 새로 정하는 4자리 hex로
   시작 로그에 찍힌다 → 에지를 재시작해도 이전 실행의 트랙과 겹치지 않음 (contracts §5.4).
   서버는 `(edge_id, track_id)`로 중복을 판단한다 → 재전송·20초 중간 전송은 같은 기록 갱신(200). 따로 보내는 중복 방지 키는 없음.
-- 목격 기록마다 임베딩은 크롭 이미지 임베딩(`emb_image`) 하나. 속성 문장(`sentence_en`)은 표시용으로만 보내고 텍스트 임베딩은 만들지 않는다
-  (검색어 문장과 같은 어휘의 템플릿이라 텍스트끼리 비교하면 서버 속성 점수와 같은 정보).
+- 목격 기록마다 임베딩은 크롭 이미지 임베딩(`emb_image`) 하나 → 서버가 같은 사람 묶기에만 쓴다.
+  속성 문장(`sentence_en`)은 표시용으로만 보내고 텍스트 임베딩은 만들지 않는다 (검색은 속성만으로 하므로).
 - 로그 줄은 모두 `날짜 시각 레벨 모듈: 내용` 형식. 업로드 로그에 `track_id`와 서버 `sighting_id`가 함께 나온다.
 
 | 옵션 | 설명 |
 |---|---|
 | `--edge-id edge-eval-S1` | 설정의 `edge_id` 덮어쓰기. **평가 실행은 시연(`edge-1`)과 다른 id**를 쓴다 (contracts §5.3) |
-| `--cameras cam01,cam02` | 이 에지가 맡을 카메라만 (에지 여러 대로 나눌 때) |
+| `--cameras cam01,cam02` | 이 에지가 맡을 카메라만 (에지 여러 대로 나눌 때). 맞는 카메라가 없으면 바로 종료 |
 | `--max-sec 120` | 일정 시간 후 종료 (처리량 측정) |
-| `--linger 10` | 파일 처리 후 search-job 워커를 더 유지 |
 | `--show` | 미리보기 창: 검출 박스(클래스·conf), 확정 트랙(`track_id`), 카메라 id·시각·프레임 번호. 창에서 `q`로 종료 |
 | `--all-classes` | COCO 80클래스 전부 검출·표시하고, 카메라별 검출 클래스 구성이 바뀔 때 로그 (요구조건 1-2 증빙). 추적·업로드는 그대로 사람만 |
 
@@ -108,10 +110,9 @@ cd Edge_System/yolov5
 # E2E: 합성 영상 + 서버 스텁 (실제 Django 없이)
 .venv/bin/python -m edge.tests.make_test_clip --out /tmp/edge_test
 export EDGE_PASSWORD=stub-pass                                    # 스텁도 같은 값을 씀
-.venv/bin/python -m edge.tests.stub_server --port 8765 --cameras cam01,cam02 --save /tmp/edge_test/recv \
-    --job "a photo of a young man wearing a beige jacket and blue jeans." --job-after-sightings 8 &
+.venv/bin/python -m edge.tests.stub_server --port 8765 --cameras cam01,cam02 --save /tmp/edge_test/recv &
 # config: manifest=/tmp/edge_test/manifest.json, server.host=http://127.0.0.1:8765
-.venv/bin/python -m edge.run --config <위 설정> --linger 5
+.venv/bin/python -m edge.run --config <위 설정>
 ```
 스텁은 contracts §5.4 필드를 모두 검사하고 같은 `(edge_id, track_id)`는 200으로 돌려준다 (track_id 형식, ISO+09:00, t_start≤t_best≤t_end, bbox 범위,
 9개 속성·어휘, `sentence_en == build_sentence(attributes)`, 임베딩 차원·L2 정규화, 크롭 세로 256 / 프레임 가로 640).

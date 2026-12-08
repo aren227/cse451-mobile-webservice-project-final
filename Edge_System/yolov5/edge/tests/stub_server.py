@@ -1,8 +1,8 @@
 """에지 테스트용 서버 스텁 (stdlib http.server). 실제 Django 서버 대신 계약(contracts §5)대로 받고 검증만 함.
 
-구현: POST /api-token-auth/, POST /api/sightings/, GET /api/search-jobs/, POST /api/search-jobs/{id}/embedding/
+구현: POST /api-token-auth/, POST /api/sightings/
 
-    python -m edge.tests.stub_server --port 8765 --job "a photo of a man wearing a black jacket."
+    python -m edge.tests.stub_server --port 8765
     --fail-first N : 처음 N번의 sightings 요청은 503 (재시도 확인용)
 """
 import argparse
@@ -55,12 +55,11 @@ def check_emb(s, dim, errors, key):
         v = np.frombuffer(base64.b64decode(s, validate=True), dtype="<f4")
     except Exception:
         errors[key] = "base64 아님"
-        return None
+        return
     if v.shape[0] != dim:
         errors[key] = f"차원 {v.shape[0]} != emb_dim {dim}"
     elif abs(float(np.linalg.norm(v)) - 1) > 1e-3:
         errors[key] = f"L2 정규화 안 됨 (norm={np.linalg.norm(v):.4f})"
-    return v
 
 
 def validate_sighting(f, files, cameras):
@@ -73,7 +72,7 @@ def validate_sighting(f, files, cameras):
         if k not in files:
             e[k] = "필수 파일"
     if e:
-        return e, None
+        return e
     if cameras and f["camera_id"] not in cameras:
         e["camera_id"] = "등록 안 된 카메라"
     if not re.fullmatch(rf"{re.escape(f['edge_id'])}:{re.escape(f['camera_id'])}:[0-9A-Za-z]+-\d+", f["track_id"]):
@@ -106,31 +105,26 @@ def validate_sighting(f, files, cameras):
         e["quality"] = "0~1 아님"
     if "frame_idx" in f:
         int(f["frame_idx"])
-    vi = check_emb(f["emb_image"], int(f["emb_dim"]), e, "emb_image")
+    check_emb(f["emb_image"], int(f["emb_dim"]), e, "emb_image")
     crop = cv2.imdecode(np.frombuffer(files["image"], np.uint8), cv2.IMREAD_COLOR)
     frame = cv2.imdecode(np.frombuffer(files["frame_image"], np.uint8), cv2.IMREAD_COLOR)
     if crop is None or crop.shape[0] != 256:
         e["image"] = f"jpg 세로 256px 아님 ({None if crop is None else crop.shape})"
     if frame is None or frame.shape[1] != 640:
         e["frame_image"] = f"jpg 가로 640px 아님 ({None if frame is None else frame.shape})"
-    return e, vi
+    return e
 
 
 class Stub:
-    def __init__(self, jobs, cameras, fail_first=0, save_dir=None, username="edge1", password="stub-pass",
-                 job_after=0.0, job_after_sightings=0):
+    def __init__(self, cameras, fail_first=0, save_dir=None, username="edge1", password="stub-pass"):
         self.lock = threading.Lock()
-        self.job_visible_at = time.monotonic() + job_after  # 이 시각 이후에 search-job 공개
-        self.job_after_sightings = job_after_sightings  # 목격 기록이 이만큼 쌓인 뒤에 공개
         self.sightings = {}  # (edge_id, track_id) → record (서버처럼 한 트랙 = 기록 1개)
-        self.jobs = {i + 1: {"id": i + 1, "query_text_en": q, "created_at": "2026-12-05T14:05:00.000+09:00",
-                             "status": "pending"} for i, q in enumerate(jobs)}
         self.cameras = set(cameras)
         self.fail_left = fail_first
         self.save_dir = Path(save_dir) if save_dir else None
         self.creds = (username, password)
         self.token = "stub" + uuid.uuid4().hex[:16]
-        self.stats = {"posts": 0, "created": 0, "dup": 0, "rejected": 0, "failed": 0, "embeddings": 0}
+        self.stats = {"posts": 0, "created": 0, "dup": 0, "rejected": 0, "failed": 0}
 
 
 def make_handler(stub):
@@ -168,22 +162,6 @@ def make_handler(stub):
                 return None
             if path == "/api/sightings/":
                 return self.sighting(body)
-            m = re.fullmatch(r"/api/search-jobs/(\d+)/embedding/", path)
-            if m:
-                return self.embedding(int(m.group(1)), json.loads(body))
-            return self._send(404, {"detail": "Not found."})
-
-        def do_GET(self):
-            path, _, query = self.path.partition("?")
-            if not self._authed():
-                return None
-            if path == "/api/search-jobs/":
-                with stub.lock:
-                    pending = [{k: j[k] for k in ("id", "query_text_en", "created_at")} for j in stub.jobs.values()
-                               if (j["status"] == "pending" or "status=pending" not in query)
-                               and time.monotonic() >= stub.job_visible_at
-                               and len(stub.sightings) >= stub.job_after_sightings]
-                return self._send(200, pending)
             return self._send(404, {"detail": "Not found."})
 
         def sighting(self, body):
@@ -195,7 +173,7 @@ def make_handler(stub):
                     say("sightings → 503 (일부러 실패)")
                     return self._send(503, {"detail": "stub: temporarily unavailable"})
             f, files = parse_multipart(self.headers["Content-Type"], body)
-            errors, emb = validate_sighting(f, files, stub.cameras)
+            errors = validate_sighting(f, files, stub.cameras)
             if errors:
                 stub.stats["rejected"] += 1
                 say(f"sightings 400 {errors}")
@@ -208,7 +186,7 @@ def make_handler(stub):
                     return self._send(200, stub.sightings[key]["resp"])
                 sid = len(stub.sightings) + 1
                 resp = {"id": sid, "track_id": f["track_id"], "t_best": f["t_best"]}
-                stub.sightings[key] = {"resp": resp, "f": f, "emb_image": emb}
+                stub.sightings[key] = {"resp": resp, "f": f}
                 stub.stats["created"] += 1
             if stub.save_dir:
                 stub.save_dir.mkdir(parents=True, exist_ok=True)
@@ -221,41 +199,11 @@ def make_handler(stub):
                 f"items={f.get('yolo_items')} | {f['sentence_en']} | {f.get('description_ko')}")
             return self._send(201, resp)
 
-        def embedding(self, jid, d):
-            with stub.lock:
-                job = stub.jobs.get(jid)
-            if job is None:
-                return self._send(404, {"detail": "Not found."})
-            e = {}
-            for k in ("emb", "emb_model", "emb_dim"):
-                if k not in d:
-                    e[k] = "필수"
-            if e:
-                return self._send(400, e)
-            q = check_emb(d["emb"], int(d["emb_dim"]), e, "emb")
-            if e:
-                say(f"embedding 400 {e}")
-                return self._send(400, e)
-            with stub.lock:
-                job["status"] = "ready"
-                stub.stats["embeddings"] += 1
-                # 같은 emb_model의 목격 기록 이미지와 코사인 유사도 (서버 랭킹 흉내, 로그용)
-                scores = sorted(((float(q @ s["emb_image"]), s["f"]["track_id"], s["f"]["sentence_en"])
-                                 for s in stub.sightings.values() if s["f"]["emb_model"] == d["emb_model"]),
-                                reverse=True)
-            say(f"search-job {jid} 임베딩 수신 ({d['emb_model']}, dim={d['emb_dim']}) "
-                f"\"{job['query_text_en']}\"")
-            for si, tid, sent in scores[:5]:
-                say(f"  image={si:.3f} {tid} | {sent}")
-            return self._send(200, {"emb_status": "ready", "num_candidates": min(5, len(scores))})
-
     return H
 
 
-def serve(port=8765, jobs=(), cameras=(), fail_first=0, save_dir=None, job_after=0.0, job_after_sightings=0,
-          password="stub-pass"):
-    stub = Stub(jobs, cameras, fail_first, save_dir, password=password, job_after=job_after,
-                job_after_sightings=job_after_sightings)
+def serve(port=8765, cameras=(), fail_first=0, save_dir=None, password="stub-pass"):
+    stub = Stub(cameras, fail_first, save_dir, password=password)
     srv = ThreadingHTTPServer(("127.0.0.1", port), make_handler(stub))
     srv.stub = stub
     return srv
@@ -264,18 +212,14 @@ def serve(port=8765, jobs=(), cameras=(), fail_first=0, save_dir=None, job_after
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", type=int, default=8765)
-    ap.add_argument("--job", action="append", default=[], help="대기 중 search-job 문장 (여러 번 가능)")
     ap.add_argument("--cameras", default="", help="허용 카메라 (쉼표 구분, 비우면 모두 허용)")
     ap.add_argument("--fail-first", type=int, default=0)
     ap.add_argument("--save", help="받은 크롭·프레임·필드 저장 폴더")
-    ap.add_argument("--job-after", type=float, default=0, help="search-job을 이 시간(초) 후에 공개")
-    ap.add_argument("--job-after-sightings", type=int, default=0, help="목격 기록이 N개 쌓인 뒤 search-job 공개")
     ap.add_argument("--password", default=os.environ.get("EDGE_PASSWORD", "stub-pass"),
                     help="edge1 계정 비밀번호 (에지와 같은 EDGE_PASSWORD)")
     args = ap.parse_args()
-    srv = serve(args.port, args.job, [c for c in args.cameras.split(",") if c], args.fail_first, args.save,
-                args.job_after, args.job_after_sightings, args.password)
-    say(f"http://127.0.0.1:{args.port} 대기 (jobs={len(args.job)}, fail_first={args.fail_first})")
+    srv = serve(args.port, [c for c in args.cameras.split(",") if c], args.fail_first, args.save, args.password)
+    say(f"http://127.0.0.1:{args.port} 대기 (fail_first={args.fail_first})")
 
     def _term(*_):
         raise KeyboardInterrupt
