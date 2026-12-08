@@ -1,0 +1,10 @@
+서비스 URL: https://mathdong01.pythonanywhere.com
+  - 목격 기록 Image blog: https://mathdong01.pythonanywhere.com/sightings/
+  - REST API: https://mathdong01.pythonanywhere.com/api/  (Authorization: Token <key>, 토큰 발급: POST /api-token-auth/)
+
+소스코드 git 주소: https://github.com/aren227/cse451-mobile-webservice-project-final
+
+조회용 계정 (웹 로그인·Android 앱 공용, searcher 권한)
+  - 아이디: searcher1
+  - 비밀번호: view-Gx2WgL7oOb
+  - 앱: 로그인 화면의 서버 주소에 https://mathdong01.pythonanywhere.com 입력
