@@ -3,7 +3,6 @@ package com.example.photoviewer;
 import android.content.Context;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
-import android.graphics.Paint;
 
 import androidx.core.content.ContextCompat;
 
@@ -49,16 +48,6 @@ final class Ui {
         return Math.round(v * 100) + "%";
     }
 
-    static int scoreColor(Context c, double v) {
-        if (v >= 0.8) {
-            return ContextCompat.getColor(c, R.color.chip_match);
-        }
-        if (v >= 0.6) {
-            return Color.parseColor("#E08E00");
-        }
-        return ContextCompat.getColor(c, R.color.text_sub);
-    }
-
     static String statusKo(String status) {
         if ("active".equals(status)) {
             return "진행 중";
@@ -79,8 +68,8 @@ final class Ui {
     }
 
     /**
-     * matched_attrs → 칩. 검색한 값을 이름으로 쓰고, 불일치면 목격 값도 붙임.
-     * 일치 = 초록, 불일치 = 회색(취소선), 알 수 없음 = 테두리만
+     * matched_attrs → 칩 (검색어 칩 순서). 찾는 값은 화면 위에 이미 나오므로 칩에는 목격 값만 쓴다.
+     * 일치 = 초록 테두리, 불일치 = 빨간 테두리(목격 값), 알 수 없음 = 빨간 테두리("항목 ?", 점수에서도 안 맞음)
      */
     static void bindAttrChips(ChipGroup group, Map<String, String> query, Map<String, String> matched,
                               Map<String, String> seen) {
@@ -93,18 +82,20 @@ final class Ui {
             if (state == null) {
                 continue;  // 검색어에 지정되지 않은 필드
             }
-            String label = Vocab.chipLabel(f, query == null ? null : query.get(f));
             String seenValue = seen == null ? null : seen.get(f);
-            if ("mismatch".equals(state) && seenValue != null) {
-                label += " → " + Vocab.shortKo(f, seenValue);
-            } else if ("unknown".equals(state)) {
-                label += " ?";
+            String label;
+            if ("match".equals(state)) {
+                label = Vocab.chipLabel(f, query == null ? null : query.get(f));
+            } else if ("mismatch".equals(state) && seenValue != null) {
+                label = Vocab.chipLabel(f, seenValue);
+            } else {
+                label = Vocab.fieldKo(f) + " ?";
             }
-            addChip(group, label, state);
+            addChip(group, label, "match".equals(state));
         }
     }
 
-    static void addChip(ChipGroup group, String label, String state) {
+    static void addChip(ChipGroup group, String label, boolean match) {
         Context c = group.getContext();
         Chip chip = new Chip(c);
         chip.setText(label);
@@ -115,29 +106,11 @@ final class Ui {
         chip.setChipMinHeight(dp(c, 26));
         chip.setTextStartPadding(dp(c, 2));
         chip.setTextEndPadding(dp(c, 2));
-        int bg;
-        int fg;
-        int stroke = Color.TRANSPARENT;
-        switch (state) {
-            case "match":
-                bg = ContextCompat.getColor(c, R.color.chip_match);
-                fg = Color.WHITE;
-                break;
-            case "mismatch":
-                bg = ContextCompat.getColor(c, R.color.chip_mismatch);
-                fg = Color.parseColor("#4A4F55");
-                chip.setPaintFlags(chip.getPaintFlags() | Paint.STRIKE_THRU_TEXT_FLAG);
-                break;
-            default:  // unknown: 목격 사진에서 판단 불가
-                bg = Color.WHITE;
-                fg = ContextCompat.getColor(c, R.color.chip_unknown);
-                stroke = fg;
-                break;
-        }
-        chip.setChipBackgroundColor(ColorStateList.valueOf(bg));
-        chip.setTextColor(fg);
-        chip.setChipStrokeColor(ColorStateList.valueOf(stroke));
-        chip.setChipStrokeWidth(stroke == Color.TRANSPARENT ? 0 : dp(c, 1));
+        chip.setChipBackgroundColor(ColorStateList.valueOf(Color.WHITE));
+        chip.setTextColor(ContextCompat.getColor(c, R.color.text_main));
+        chip.setChipStrokeColor(ColorStateList.valueOf(
+                ContextCompat.getColor(c, match ? R.color.chip_match : R.color.chip_mismatch)));
+        chip.setChipStrokeWidth(dp(c, 1.5f));
         group.addView(chip);
     }
 }

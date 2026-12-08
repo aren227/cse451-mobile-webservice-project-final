@@ -97,7 +97,7 @@ public class PersonDetailActivity extends BaseActivity {
 
     private void bindCandidate(Models.Candidate c) {
         boolean active = "active".equals(searchCase.status);
-        setTitleText("인물 상세 · " + c.rank + "위 " + Ui.pct(c.score)
+        setTitleText("인물 상세 · #" + c.rank + " 유사도 " + Ui.pct(c.score)
                 + (active ? "" : " (" + Ui.statusKo(searchCase.status) + ")"));
         textSummary.setText("유사도 " + Ui.pct(c.score) + " · 목격 " + c.numSightings + "회"
                 + (c.confirmed ? " · 확인됨 (실종자)" : ""));

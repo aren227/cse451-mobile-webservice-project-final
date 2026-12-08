@@ -196,14 +196,13 @@ public class CandidatesActivity extends BaseActivity {
     private class CandAdapter extends RecyclerView.Adapter<CandAdapter.Holder> {
         class Holder extends RecyclerView.ViewHolder {
             final ImageView crop;
-            final TextView rank, score, confirmed, detail, last;
+            final TextView rank, confirmed, detail, last;
             final ChipGroup chips;
 
             Holder(View v) {
                 super(v);
                 crop = v.findViewById(R.id.image_crop);
                 rank = v.findViewById(R.id.text_rank);
-                score = v.findViewById(R.id.text_score);
                 confirmed = v.findViewById(R.id.text_confirmed);
                 detail = v.findViewById(R.id.text_detail);
                 last = v.findViewById(R.id.text_last);
@@ -223,11 +222,9 @@ public class CandidatesActivity extends BaseActivity {
             Models.Sighting rep = cand.repSighting;
             Models.Sighting last = cand.lastSighting;
             ApiClient.loadImage(h.crop, rep == null ? null : rep.imageUrl, 256);
-            h.rank.setText(cand.rank + "위");
-            h.score.setText(Ui.pct(cand.score));
-            h.score.setTextColor(Ui.scoreColor(CandidatesActivity.this, cand.score));
+            h.rank.setText("#" + cand.rank + " 유사도 " + Ui.pct(cand.score));
             h.confirmed.setVisibility(cand.confirmed ? View.VISIBLE : View.GONE);
-            h.detail.setText("목격 " + cand.numSightings + "회");  // 유사도 %는 순위 옆 큰 글씨
+            h.detail.setText("목격 " + cand.numSightings + "회");
             Ui.bindAttrChips(h.chips, searchCase == null ? null : searchCase.queryAttrs,
                     cand.matchedAttrs, rep == null ? null : rep.attributes);
             if (last != null) {
