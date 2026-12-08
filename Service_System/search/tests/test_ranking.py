@@ -75,19 +75,20 @@ class SamePersonTest(SimpleTestCase):
         self.assertEqual(groups, [[0, 2], [1, 3]])
 
     def test_must_be_reachable_from_every_member(self):
-        # C(60m, 20초)는 바로 앞 B(30m, 10초)에서는 갈 수 있지만 A(0m, 0초)에서는 20초에 60m라 불가능 → 따로
-        groups = self.group([TARGET_ATTRS] * 3, xy=[(0, 0), (30, 0), (60, 0)], t=[0, 10, 20])
+        # 묶기는 시간순이 아니라 S순: A(0m, 0초)·B(30m, 20초) 다음에 C(30m, 10초)가 옴
+        # C는 B와는 이동 가능하지만 A에서 10초에 30m는 불가능(1.5 m/s면 15m) → 따로
+        groups = self.group([TARGET_ATTRS] * 3, xy=[(0, 0), (30, 0), (30, 0)], t=[0, 20, 10])
         self.assertEqual(groups, [[0, 1], [2]])
 
     def test_feasible_speed_limit(self):
-        # V_MAX 1.5 × 1.3 = 1.95 m/s, 여유 15m: 트랙 사이 빈 시간 100초면 210m까지
-        self.assertTrue(scoring.feasible(('a', 0, 0, 0, 0), ('b', 200, 0, 100, 100)))
-        self.assertFalse(scoring.feasible(('a', 0, 0, 0, 0), ('b', 250, 0, 100, 100)))
-        # 빈 시간은 앞 트랙 끝 ~ 다음 트랙 시작: 0~90초 트랙 뒤 100초에 200m면 10초에 200m → 불가능
-        self.assertFalse(scoring.feasible(('a', 0, 0, 0, 90), ('b', 200, 0, 100, 120)))
-        # 시간이 겹치면 빈 시간 0 → 여유 15m 안의 카메라만
-        self.assertTrue(scoring.feasible(('a', 0, 0, 0, 10), ('b', 10, 0, 5, 20)))
-        self.assertFalse(scoring.feasible(('a', 0, 0, 0, 10), ('b', 40, 0, 5, 20)))
+        # V_MAX 1.5 m/s: 트랙 사이 빈 시간 100초면 150m까지
+        self.assertTrue(scoring.feasible(('a', 0, 0, 0, 0), ('b', 150, 0, 100, 100)))
+        self.assertFalse(scoring.feasible(('a', 0, 0, 0, 0), ('b', 160, 0, 100, 100)))
+        # 빈 시간은 앞 트랙 끝 ~ 다음 트랙 시작: 0~90초 트랙 뒤 100초에 100m면 10초에 100m → 불가능
+        self.assertFalse(scoring.feasible(('a', 0, 0, 0, 90), ('b', 100, 0, 100, 120)))
+        # 시간이 겹치면 빈 시간 0 → 같은 위치 카메라만
+        self.assertTrue(scoring.feasible(('a', 0, 0, 0, 10), ('b', 0, 0, 5, 20)))
+        self.assertFalse(scoring.feasible(('a', 0, 0, 0, 10), ('b', 10, 0, 5, 20)))
 
     def test_same_camera_overlapping_tracks_are_two_people(self):
         # 같은 카메라에 동시에 보인 두 트랙 = 두 사람. 시간이 안 겹치면(다시 들어옴) 같은 사람일 수 있음

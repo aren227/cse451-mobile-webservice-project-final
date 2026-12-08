@@ -62,19 +62,19 @@ def person_arrays(rows):
 # ---------------------------------------------------------------- 랭킹
 
 def rank_case(case):
-    """후보 범위 → 기록별 점수 S → S 순서로 같은 사람 묶기 → 최고 S >= MIN_SCORE인 묶음을 전부 후보로 저장 (점수순)
+    """후보 범위 → 기록별 점수 S → S >= MIN_SCORE인 기록을 S 순서로 같은 사람 묶기 → 묶음을 전부 후보로 저장 (점수순)
 
     수색을 만들 때 한 번 (그때까지 쌓인 기록). 그 뒤 새 기록은 on_new_sighting이 이어 붙임. 저장한 후보 수 반환.
     """
     c = conf()
-    # 후보 범위 안 기록에 점수를 매기고 S 상위 GROUP_POOL개를 S 순서(같으면 최근 먼저)대로 묶음
+    # 후보 범위 안 기록에 점수를 매기고, S >= MIN_SCORE인 기록만 S 순서(같으면 최근 먼저)대로 묶음.
+    # 같은 사람 = 인상착의 9개가 모두 같음 → 한 묶음의 S는 모두 같으므로 기준 미만 기록은 후보 묶음에 들어갈 수 없음
     rows = time_pool(case)
     for s in rows:
         s.score, s.matched_attrs = score_one(case, s)
-    rows = sorted(rows, key=order_key)[:c['GROUP_POOL']]
+    rows = sorted((s for s in rows if s.score >= c['MIN_SCORE']), key=order_key)
+    # 묶음은 첫 기록 순서로 생기므로 이미 점수순 (다 빠지면 "유사 후보 없음")
     groups = [[rows[i] for i in g] for g in scoring.group_greedy(*person_arrays(rows))]
-    # 묶음은 첫 기록(= 묶음 최고 S) 순서로 생기므로 이미 점수순. 최고 S가 MIN_SCORE 미만이면 후보 아님 (다 빠지면 "유사 후보 없음")
-    groups = [g for g in groups if g[0].score >= c['MIN_SCORE']]
 
     with transaction.atomic():
         case.candidates.all().delete()

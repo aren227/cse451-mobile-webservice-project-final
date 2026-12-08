@@ -1,4 +1,4 @@
-"""검색 점수(인상착의 중 맞은 비율)와 같은 사람 판정 (DB 없이 계산, 조정값은 이동 가능 조건뿐)"""
+"""검색 점수(인상착의 중 맞은 비율)와 같은 사람 판정 (DB 없이 계산, 조정값은 걷는 속도 V_MAX뿐)"""
 import math
 
 from django.conf import settings
@@ -48,16 +48,15 @@ def feasible(a, b):
     """두 기록이 같은 사람일 수 있는지. a, b = (카메라 id, x, y, 트랙 시작 초, 트랙 끝 초)
 
     - 같은 카메라에서 시간이 겹치는 두 트랙 = 동시에 보인 두 사람 → 아님
-    - 그 밖: 카메라 거리 <= V_MAX·V_SLACK·(두 트랙 사이 빈 시간) + D_SLACK_M
-      (빈 시간 = 앞 트랙이 끝나고 다음 트랙이 시작할 때까지, 겹치면 0 → 가까운 카메라만 가능)
+    - 다른 카메라: 카메라 거리 <= V_MAX × (두 트랙 사이 빈 시간)
+      (빈 시간 = 앞 트랙이 끝나고 다음 트랙이 시작할 때까지, 겹치면 0 → 같은 위치 카메라만 가능)
     """
     cam1, x1, y1, s1, e1 = a
     cam2, x2, y2, s2, e2 = b
     gap = max(0.0, s2 - e1, s1 - e2)
     if cam1 == cam2:
         return gap > 0
-    c = conf()
-    return math.hypot(x1 - x2, y1 - y2) <= c['V_MAX'] * c['V_SLACK'] * gap + c['D_SLACK_M']
+    return math.hypot(x1 - x2, y1 - y2) <= conf()['V_MAX'] * gap
 
 
 def same_attributes(a, b):
