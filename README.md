@@ -56,6 +56,8 @@ cd Client_System
 ```
 
 Android 앱은 로그인 화면에서 서버 주소를 입력한다 (에뮬레이터 → 로컬 서버는 `http://10.0.2.2:8000`).
+에뮬레이터에서 배포 서버 주소가 "Unable to resolve host"로 실패하면(IP는 되는데 이름 조회만 실패) DNS를 지정해 다시 실행한다:
+`emulator -avd <AVD 이름> -dns-server 8.8.8.8,1.1.1.1`
 
 ## 환경변수 (이름만, 값은 저장소에 두지 않음)
 
