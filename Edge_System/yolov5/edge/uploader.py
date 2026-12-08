@@ -32,7 +32,7 @@ class ApiClient:
             raise AuthError(f"로그인 실패 ({self.username}): EDGE_USERNAME / EDGE_PASSWORD 확인")
         r.raise_for_status()
         self.token = r.json()["token"]
-        log.info("토큰 발급: %s... (%s)", self.token[:8], self.username)
+        log.info("서버 로그인 성공: %s (%s)", self.username, self.host)  # 토큰은 로그에 남기지 않음 (터미널 캡처가 보고서에 들어감)
 
     def request(self, method, path, **kw):
         if self.token is None:
