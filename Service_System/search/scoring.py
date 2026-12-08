@@ -4,7 +4,7 @@ from functools import lru_cache
 import numpy as np
 from django.conf import settings
 
-from .vocab import COLOR_FIELDS, get_vocab
+from .vocab import COLOR_FIELDS, FIELDS, get_vocab
 
 
 def conf():
@@ -99,37 +99,25 @@ def feasible(a, b):
     return float(np.hypot(x1 - x2, y1 - y2)) <= c['V_MAX'] * c['V_SLACK'] * gap + c['D_SLACK_M']
 
 
-def mean_cos(i, group, emb):
-    """기록 i와 묶음 group(인덱스 목록)의 평균 외형(정규화)의 코사인"""
-    m = emb[group].mean(0)
-    n = float(np.linalg.norm(m))
-    return float(emb[i] @ m) / n if n > 1e-6 else 0.0
+def same_attributes(a, b):
+    """VLM 인상착의 9개가 모두 같은지 (unknown도 값 하나로 봄: 한쪽만 unknown이면 다름)"""
+    return all((a or {}).get(f) == (b or {}).get(f) for f in FIELDS)
 
 
-def attr_agree(a, b):
-    """두 기록의 속성 일치도: a를 검색어처럼 보고 b와 attr_score (a가 전부 unknown이면 0)"""
-    return attr_score(a, b)[0] or 0.0
+def same_person(i, group, where, attrs):
+    """같은 사람 규칙 (조정값 없음): 묶음의 모든 기록과 인상착의 9개가 모두 같고 이동 가능
 
-
-def same_person(i, group, emb, where, attrs):
-    """같은 사람 규칙: 묶음 평균 외형과 코사인 >= SAME_PERSON_COS, 그리고 묶음의 모든 기록과
-    속성 일치도 >= SAME_PERSON_ATTR · 이동 가능
-
-    사진만으로는 같은 옷을 입은 다른 사람이 섞인다 (S1 측정: 후보 하나에 최대 11명) → VLM 속성으로 한 번 더 거름.
-    emb: (n, d) L2 정규화 이미지 임베딩. 비교할 수 없는 기록(모델·차원이 다름)은 0벡터라 어디에도 안 들어감
+    사진 유사도·속성 일치도 기준값을 쓰지 않는다. 한계: VLM이 서로 다른 사람을 똑같이 묘사하면 같은 사람으로 묶임.
     where: 기록별 (카메라 id, x, y, 트랙 시작 초, 트랙 끝 초), attrs: 기록별 attributes
     """
-    c = conf()
-    return (mean_cos(i, group, emb) >= c['SAME_PERSON_COS']
-            and all(attr_agree(attrs[i], attrs[j]) >= c['SAME_PERSON_ATTR']
-                    and feasible(where[i], where[j]) for j in group))
+    return all(same_attributes(attrs[i], attrs[j]) and feasible(where[i], where[j]) for j in group)
 
 
-def group_greedy(emb, where, attrs):
+def group_greedy(where, attrs):
     """입력 순서(S 높은 순)대로: 같은 사람 규칙을 통과하는 첫 묶음에 넣고, 없으면 새 묶음 → 묶음별 인덱스 목록"""
     groups = []
-    for i in range(len(emb)):
-        g = next((g for g in groups if same_person(i, g, emb, where, attrs)), None)
+    for i in range(len(attrs)):
+        g = next((g for g in groups if same_person(i, g, where, attrs)), None)
         if g is None:
             groups.append([i])
         else:

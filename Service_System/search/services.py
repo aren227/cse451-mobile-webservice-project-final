@@ -58,21 +58,10 @@ def score_one(case, s, q):
 
 # ---------------------------------------------------------------- 같은 사람 판정 입력
 
-def main_model(rows):
-    """가장 많이 쓰인 (emb_model, emb_dim)"""
-    cnt = Counter((s.emb_model, s.emb_dim) for s in rows)
-    return cnt.most_common(1)[0][0] if cnt else (None, 0)
-
-
-def person_arrays(rows, model, dim):
-    """scoring.same_person 입력: 이미지 임베딩 행렬(모델·차원이 다르면 0벡터 = 비교 불가),
-    기록별 (카메라 id, x, y, 트랙 시작 초, 트랙 끝 초), 속성"""
-    emb = np.zeros((len(rows), dim), dtype=np.float32)
-    for i, s in enumerate(rows):
-        if s.emb_model == model and s.emb_dim == dim:
-            emb[i] = from_bytes(s.emb_image)
+def person_arrays(rows):
+    """scoring.same_person 입력: 기록별 (카메라 id, x, y, 트랙 시작 초, 트랙 끝 초), 속성"""
     where = [(s.camera_id, s.camera.x, s.camera.y, s.t_start.timestamp(), s.t_end.timestamp()) for s in rows]
-    return emb, where, [s.attributes for s in rows]
+    return where, [s.attributes for s in rows]
 
 
 # ---------------------------------------------------------------- 랭킹
@@ -91,7 +80,7 @@ def rank_case(case):
     for s in rows:
         s.score, s.attr_score, s.emb_score, s.matched_attrs = score_one(case, s, q)
     rows = sorted(rows, key=lambda s: (-s.score, s.id))[:c['GROUP_POOL']]
-    groups = [[rows[i] for i in g] for g in scoring.group_greedy(*person_arrays(rows, *main_model(rows)))]
+    groups = [[rows[i] for i in g] for g in scoring.group_greedy(*person_arrays(rows))]
     # 묶음은 첫 기록(= 묶음 최고 S) 순서로 생기므로 이미 점수순. 최고 S가 MIN_SCORE 미만이면 후보 아님 (다 빠지면 "유사 후보 없음")
     groups = [g for g in groups if g[0].score >= c['MIN_SCORE']]
 
@@ -155,8 +144,7 @@ def renumber(case):
 def joins(cand, s):
     """같은 사람 규칙(랭킹 때와 같음)으로 기록 s가 이 후보(묶음)에 붙을 수 있는지"""
     group = [x.sighting for x in cand.links.all()]
-    rows = group + [s]
-    return scoring.same_person(len(group), list(range(len(group))), *person_arrays(rows, *main_model(rows)))
+    return scoring.same_person(len(group), list(range(len(group))), *person_arrays(group + [s]))
 
 
 def add_to_candidates(case, s, score, attr, img, matched):
