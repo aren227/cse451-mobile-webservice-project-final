@@ -136,7 +136,7 @@ final class Models {
     static final class Candidate {
         final int id, rank, numSightings;
         final double score;                        // 인상착의 일치 점수 0~1
-        final Map<String, String> matchedAttrs;    // 필드 → match / partial / mismatch / unknown (검색어에 지정한 필드만)
+        final Map<String, String> matchedAttrs;    // 필드 → match / mismatch / unknown (검색어에 지정한 필드만)
         final Sighting repSighting, lastSighting;  // 대표 목격·마지막 목격, 없으면 null
         final boolean confirmed;                   // "이 사람 맞음"으로 고른 후보
 

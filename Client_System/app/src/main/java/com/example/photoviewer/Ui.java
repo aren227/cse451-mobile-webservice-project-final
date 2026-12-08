@@ -79,8 +79,8 @@ final class Ui {
     }
 
     /**
-     * matched_attrs → 칩. 검색한 값을 이름으로 쓰고, 부분 일치·불일치면 목격 값도 붙임.
-     * 일치 = 초록, 부분 일치 = 노랑, 불일치 = 회색(취소선), 알 수 없음 = 테두리만
+     * matched_attrs → 칩. 검색한 값을 이름으로 쓰고, 불일치면 목격 값도 붙임.
+     * 일치 = 초록, 불일치 = 회색(취소선), 알 수 없음 = 테두리만
      */
     static void bindAttrChips(ChipGroup group, Map<String, String> query, Map<String, String> matched,
                               Map<String, String> seen) {
@@ -95,7 +95,7 @@ final class Ui {
             }
             String label = Vocab.chipLabel(f, query == null ? null : query.get(f));
             String seenValue = seen == null ? null : seen.get(f);
-            if (("partial".equals(state) || "mismatch".equals(state)) && seenValue != null) {
+            if ("mismatch".equals(state) && seenValue != null) {
                 label += " → " + Vocab.shortKo(f, seenValue);
             } else if ("unknown".equals(state)) {
                 label += " ?";
@@ -122,10 +122,6 @@ final class Ui {
             case "match":
                 bg = ContextCompat.getColor(c, R.color.chip_match);
                 fg = Color.WHITE;
-                break;
-            case "partial":
-                bg = ContextCompat.getColor(c, R.color.chip_partial);
-                fg = Color.parseColor("#3E2700");
                 break;
             case "mismatch":
                 bg = ContextCompat.getColor(c, R.color.chip_mismatch);
