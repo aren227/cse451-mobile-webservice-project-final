@@ -1,15 +1,15 @@
 # 에지 시스템 (`Edge_System/yolov5/edge/`)
 
 CCTV 영상(파일 또는 RTSP) → YOLOv5 사람·소지품 검출 → 카메라별 추적 → 트랙 시작/종료(Change Detection)
-→ 트랙마다 베스트샷 1장 → VLM 속성(Ollama) + CLIP 이미지 임베딩 → 서버 업로드 (`POST /api/sightings/`).
+→ 트랙마다 베스트샷 1장 → VLM 속성(Ollama) → 서버 업로드 (`POST /api/sightings/`).
 형식은 `common/contracts.md` 기준.
 
-검색은 서버가 속성만으로 하고 사건을 등록하면 바로 순위를 매긴다. 그래서 에지는 검색어를 받지 않는다
-(예전의 검색어 임베딩 작업 폴링과 CLIP 텍스트 임베딩은 삭제). CLIP 이미지 임베딩은 서버가 같은 사람 묶기에 쓰므로 그대로 보낸다.
+검색은 서버가 속성만으로 하고 사건을 등록하면 바로 순위를 매긴다. 그래서 에지는 검색어를 받지 않는다.
+같은 사람 묶기도 서버가 속성(9개 모두 같음)과 이동 가능 여부로 한다. 그래서 에지는 임베딩을 만들지 않는다.
 
 ```
 FrameSource ×N (스레드) → 검출 루프(카메라 배치 YOLOv5, MPS) → 카메라별 Tracker → 이벤트·베스트샷
-  → 크롭 큐(품질 높은 것부터 꺼냄, RTSP는 넘치면 가장 낮은 것 버림) → AI 워커(VLM + CLIP → 업로드, 짧게 재시도)
+  → 크롭 큐(품질 높은 것부터 꺼냄, RTSP는 넘치면 가장 낮은 것 버림) → AI 워커(VLM → 업로드, 짧게 재시도)
 Metrics (10초마다 edge_metrics.jsonl)
 ```
 
@@ -22,13 +22,11 @@ Metrics (10초마다 edge_metrics.jsonl)
 | `events.py` | 트랙 시작/종료 이벤트, 업로드 조건(≥1초, 최대 높이 ≥80px), 20초 넘는 트랙 중간 전송 |
 | `bestshot.py` | 품질 점수(크기×conf×완전성×(1−겹침)), 트랙별 최고 1장(F3, `events.shot_policy: first`면 첫 프레임 = 적용 전 비교용), 크롭(10% 여유, 세로 256)·프레임(가로 640, bbox) |
 | `attributes.py` | `OllamaVLM`(JSON 스키마 enum 강제, temperature 0) / `NullVLM`(VLM 없이) — 같은 메서드 `extract`·`check` |
-| `embedder.py` | open_clip ViT-B-32 크롭 이미지 임베딩, base64 float32 LE (텍스트 임베딩은 `bench_sim.py` 측정용만) |
-| `ai_worker.py` | 크롭 큐(`CropQueue`, 품질 높은 것부터) + AI 워커 스레드(VLM·CLIP·multipart 필드·업로드) |
+| `ai_worker.py` | 크롭 큐(`CropQueue`, 품질 높은 것부터) + AI 워커 스레드(VLM·multipart 필드·업로드) |
 | `uploader.py` | 토큰 인증 클라이언트(`ApiClient`) + `post_sighting`(`POST /api/sightings/`, 1·2·4초 재시도) |
 | `metrics.py` | contracts §6 지표 |
 | `vocab.py` | `common/attributes.json` + `common/sentence.py` 직접 사용 |
 | `bench_vlm.py` | VLM 모델 비교 (필드별 정확도·지연시간) |
-| `bench_sim.py` | 검색 점수 근거 측정 (속성 점수 vs CLIP 문장·사진 코사인, 사진끼리 같은 사람 판정). 오프라인 도구 |
 | `tests/` | 단위 테스트, 서버 스텁, 합성 테스트 영상 생성기 |
 
 ## 설치
@@ -42,7 +40,6 @@ brew install ollama
 ollama serve &                        # 또는 brew services start ollama
 ollama pull qwen3-vl:4b-instruct      # 기본 VLM (3.3GB)
 ```
-CLIP 가중치(약 600MB)는 첫 실행 때 Hugging Face에서 자동으로 받는다.
 
 ## 실행
 
@@ -56,8 +53,7 @@ EDGE_PASSWORD=<device 계정 비밀번호> .venv/bin/python -m edge.run --config
 - `track_id = {edge_id}:{camera_id}:{run_id}-{n}` (예: `edge-1:cam03:a3f2-57`). `run_id`는 실행마다 새로 정하는 4자리 hex로
   시작 로그에 찍힌다 → 에지를 재시작해도 이전 실행의 트랙과 겹치지 않음 (contracts §5.4).
   서버는 `(edge_id, track_id)`로 중복을 판단한다 → 재전송·20초 중간 전송은 같은 기록 갱신(200). 따로 보내는 중복 방지 키는 없음.
-- 목격 기록마다 임베딩은 크롭 이미지 임베딩(`emb_image`) 하나 → 서버가 같은 사람 묶기에만 쓴다.
-  속성 문장(`sentence_en`)은 표시용으로만 보내고 텍스트 임베딩은 만들지 않는다 (검색은 속성만으로 하므로).
+- 목격 기록에는 속성·문장·크롭·프레임만 보내고 임베딩은 보내지 않는다. 속성 문장(`sentence_en`)은 표시용.
 - 로그 줄은 모두 `날짜 시각 레벨 모듈: 내용` 형식. 업로드 로그에 `track_id`와 서버 `sighting_id`가 함께 나온다.
 
 | 옵션 | 설명 |
@@ -115,7 +111,7 @@ export EDGE_PASSWORD=stub-pass                                    # 스텁도 �
 .venv/bin/python -m edge.run --config <위 설정>
 ```
 스텁은 contracts §5.4 필드를 모두 검사하고 같은 `(edge_id, track_id)`는 200으로 돌려준다 (track_id 형식, ISO+09:00, t_start≤t_best≤t_end, bbox 범위,
-9개 속성·어휘, `sentence_en == build_sentence(attributes)`, 임베딩 차원·L2 정규화, 크롭 세로 256 / 프레임 가로 640).
+9개 속성·어휘, `sentence_en == build_sentence(attributes)`, 크롭 세로 256 / 프레임 가로 640).
 `--fail-first N`으로 처음 N번을 503으로 돌려 재시도를 확인할 수 있다 (N이 4 이상이면 그 기록은 포기).
 
 ## VLM 비교 (`bench_vlm.py`)
@@ -131,7 +127,6 @@ export EDGE_PASSWORD=stub-pass                                    # 스텁도 �
 | 항목 | 값 |
 |---|---|
 | YOLOv5s MPS fp32 (1280×720 입력) | 배치1 52 fps · 배치2 96 · 배치8 109 fps (fp16: 배치8 144 fps), CPU 17 fps |
-| CLIP ViT-B-32 MPS | 크롭당 이미지+텍스트 약 0.1~0.4초 |
 | qwen3-vl:4b-instruct (**기본**) | bench 크롭당 8.6~9.0초 / 파이프라인 안 9.4~10.4초, 샘플 정확도 0.97 (아래 주의) |
 | qwen3-vl:2b-instruct | 5.4~5.7초, 0.73 (짧은 프롬프트에서 carry=cane 환각) |
 | gemma3:4b | 7.7~7.9초, 0.89 |
@@ -141,6 +136,6 @@ export EDGE_PASSWORD=stub-pass                                    # 스텁도 �
   VLM은 트랙당 1번만 호출되고 AI 워커가 분리돼 있어 검출은 안 막히지만, RTSP 8대에서는 크롭 큐가 쌓일 수 있음
   → 그때는 `qwen3-vl:2b-instruct`나 `ai.queue_size`로 조절.
 - 같은 크롭을 다시 보내면 Ollama 캐시로 2~3초가 나온다 (생성만). 측정할 때는 모델을 내렸다가(keep_alive=0) 할 것.
-- 메모리: 에지 프로세스 약 1.6GB(최대 2.2GB, YOLO+CLIP MPS) + Ollama 4B 모델 3.4GB.
+- 메모리: 에지 프로세스 약 1.6GB(최대 2.2GB, 임베딩 모델을 함께 올리던 때 측정이라 지금은 더 적음) + Ollama 4B 모델 3.4GB.
 - 모델이 한국어 설명까지 만드는 방식(옛 `description: vlm`)은 +1초에 예시 문구 복사·외국어 섞임이 있어 **삭제**.
   한국어 설명은 항상 속성으로 만든 템플릿(`describe_ko`).

@@ -2,7 +2,7 @@
 """앱·시연 테스트용 가짜 에지: 데이터셋(contracts §4)의 GT 등장 구간마다 목격 기록 1개를 서버에 올린다.
 
 Unity 실제 데이터와 에지가 준비되기 전에 Android 앱 전체 흐름(수색 생성 → 후보 → 동선 → 알림 → 이 사람 맞음)을
-확인하기 위한 도구. 에지·VLM·CLIP 없이 GT로 만든 값을 쓴다.
+확인하기 위한 도구. 에지·VLM 없이 GT로 만든 값을 쓴다.
 
     eval/.venv/bin/python tools/seed_demo_data.py                        # dataset/FAKE → http://127.0.0.1:8000
     eval/.venv/bin/python tools/seed_demo_data.py --reset                # 초기화 + 업로드
@@ -14,26 +14,17 @@ Unity 실제 데이터와 에지가 준비되기 전에 Android 앱 전체 흐�
   2. manifest → 관리자 API: POST /api/cameras/bulk/, /api/map/ (map.png)
      (서버에 이미 다른 카메라 좌표가 있으면 경고 후 확인. 평가 서버(S1)에서는 --skip-manifest)
   3. tracks.json의 등장 구간마다: 가운데 프레임에서 GT bbox로 크롭(세로 256px)·전체 프레임(가로 640px, bbox 표시)을 잘라
-     GT 속성(+가끔 오류·unknown), common/sentence.py 문장, 가짜 임베딩으로 POST /api/sightings/ (edge1, edge_id=demo-5578)
+     GT 속성(+가끔 오류·unknown), common/sentence.py 문장으로 POST /api/sightings/ (edge1, edge_id=demo-5578)
      ※ demo-5578 은 실제 에지(edge-5578)와 일부러 다르게 둠 → 실제 기록과 섞이지 않고 --reset 도 데모 기록만 지움
   4. (--replay N / --replay-every SEC) 영상 반복 재생처럼 시각을 duration_sec씩 미룬 목격을 다시 올림 → 새 목격 알림
   수색은 서버가 만들 때 바로 속성으로 순위를 매기므로 검색어 쪽은 할 일이 없다.
 
-가짜 사진 임베딩 (512차원, L2 정규화 float32 → base64, contracts §3). 업로드 API에 필수이고,
-서버는 같은 사람 묶기에만 쓴다: 인상착의 9개가 모두 같음 + 이동 가능 + 두 사진 코사인 ≥ 서버 기준값
-  - 속성 값마다 무작위 단위 벡터 e[필드][값]. attr_vec(속성) = normalize(Σ e[f][v])  (unknown 제외)
-  - 인물 기준 벡터 base = normalize(√0.6·attr_vec(GT) + √0.4·id_vec)  → 옷차림이 비슷한 인물끼리 어느 정도 가까움
-  - emb_image = c·base + √(1-c²)·u  (u는 그 인물 안에서 서로 직교하고 base와도 직교하는 방향)
-    → 같은 인물 두 장의 코사인 = c₁·c₂. 다른 인물은 옷차림이 같아도 그 약 0.6배
-    c = 0.97 (보통: 같은 인물끼리 0.94)
-    c = 0.87 (1초 미만이거나 많이 가려진 등장: 0.76~0.84 → 서버 기준값에 따라 따로 떨어질 수 있음)
-  - 속성에 오류·unknown을 섞은 기록(noisy_attrs)은 9개가 같지 않으므로 사진과 상관없이 따로 후보가 된다
-  - emb_model = "fake:seed_demo_data:v1" (실제 에지 기록과 구분)
+같은 사람 묶기는 서버가 한다 (인상착의 9개가 모두 같음 + 이동 가능). 속성에 오류·unknown을 섞은 기록(noisy_attrs)은
+9개가 같지 않으므로 따로 후보가 된다. 1초 미만이거나 많이 가려진 등장은 오류·unknown을 더 많이 섞는다.
 
 실행 환경: eval/.venv (opencv-python, numpy, requests).
 """
 import argparse
-import base64
 import importlib.util
 import json
 import os
@@ -47,7 +38,6 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 import cv2
-import numpy as np
 import requests
 
 REPO = Path(__file__).resolve().parents[1]
@@ -55,17 +45,11 @@ REPO = Path(__file__).resolve().parents[1]
 SERVER_DIR = next((d for d in (REPO / "PhotoBlogServer", REPO / "Service_System") if (d / "manage.py").exists()),
                   REPO / "PhotoBlogServer")
 DEMO_EDGE_ID = "demo-5578"  # 실제 에지 edge-5578 과 달라야 함
-EMB_MODEL = "fake:seed_demo_data:v1"
-DIM = 512
 FIELDS = ("gender", "age_group", "top_type", "top_color", "bottom_type",
           "bottom_color", "hat", "bag", "carry")
 COLOR_FIELDS = ("top_color", "bottom_color")
-ATTR_SHARE = 0.6           # 기준 벡터에서 속성 성분 비율 (제곱)
-FIDELITY_GOOD = 0.97
-FIDELITY_HARD = 0.87
 HARD_MIN_SEC = 1.0         # 이보다 짧은 등장은 품질 낮음
 HARD_MIN_VIS = 0.5         # 베스트샷 가시율이 이보다 낮으면 품질 낮음
-NOISE_DIRS = 96            # 인물마다 준비하는 직교 잡음 방향 수
 NS = uuid.UUID("6f1c3c1e-6c55-4c43-9a43-2b1e0d5f0a11")
 
 
@@ -82,16 +66,6 @@ def load_common():
 
 def field_values(vocab, f):
     return list(vocab["colors"]) if f in COLOR_FIELDS else list(vocab["fields"][f]["values"])
-
-
-def unit(v):
-    v = np.asarray(v, dtype=np.float64)
-    n = np.linalg.norm(v)
-    return v / n if n > 1e-12 else v
-
-
-def b64(v):
-    return base64.b64encode(np.asarray(unit(v), dtype="<f4").tobytes()).decode("ascii")
 
 
 def seed_of(*parts):
@@ -152,29 +126,6 @@ def load_manifest(admin, ds, m):
             r = admin.call("POST", "/api/map/", files={"image": (img.name, f, "image/png")},
                            data={k: str(info[k]) for k in ("origin_x", "origin_y", "px_per_m")})
         log("지도", r["image_url"], f'{r["width_px"]}x{r["height_px"]}')
-
-
-# ---------------------------------------------------------------- 가짜 임베딩
-
-class FakeEmbedder:
-    def __init__(self, vocab, persons, seed):
-        rng = np.random.default_rng(seed)
-        self.e = {(f, v): unit(rng.standard_normal(DIM)) for f in FIELDS for v in field_values(vocab, f)}
-        self.base, self.dirs = {}, {}
-        for pid in sorted(persons):
-            idv = unit(rng.standard_normal(DIM))
-            base = unit(np.sqrt(ATTR_SHARE) * self.attr_vec(persons[pid]) + np.sqrt(1 - ATTR_SHARE) * idv)
-            # 기준 벡터와 직교하고 서로 직교하는 잡음 방향 (QR)
-            q, _ = np.linalg.qr(np.column_stack([base, rng.standard_normal((DIM, NOISE_DIRS))]))
-            self.base[pid], self.dirs[pid] = base, q[:, 1:]
-
-    def attr_vec(self, attrs):
-        vs = [self.e[(f, attrs[f])] for f in FIELDS if (f, attrs.get(f)) in self.e]
-        return unit(np.sum(vs, axis=0)) if vs else np.zeros(DIM)
-
-    def image(self, pid, index, fidelity):
-        u = self.dirs[pid][:, index % NOISE_DIRS]
-        return unit(fidelity * self.base[pid] + np.sqrt(1 - fidelity ** 2) * u)
 
 
 # ---------------------------------------------------------------- 데이터셋 → 목격 기록
@@ -305,12 +256,9 @@ class Dataset:
         return enc(crop), enc(frame), w, h
 
 
-def build_sightings(ds, vocab, build_sentence, emb, edge_id, pids, passes, seed):
+def build_sightings(ds, vocab, build_sentence, edge_id, pids, passes, seed):
     """passes: 반복 재생 회차 목록 (0 = 원본 시각). → [(meta, fields, crop, frame)]"""
     apps = [a for a in ds.appearances() if pids is None or a[0] in pids]
-    n_apps = defaultdict(int)
-    for a in ds.appearances():
-        n_apps[a[0]] += 1
     # 카메라별 트랙 번호 (회차 k 를 run_id "p{k}" 로 → 회차끼리 (edge_id, track_id) 가 겹치지 않음)
     cam_no = defaultdict(int)
     track_no = {}
@@ -319,7 +267,7 @@ def build_sightings(ds, vocab, build_sentence, emb, edge_id, pids, passes, seed)
         track_no[(pid, cam, f_in)] = cam_no[cam]
     needed = defaultdict(set)
     picks = {}
-    for pid, cam, f_in, f_out, idx in apps:
+    for pid, cam, f_in, f_out, _ in apps:
         f, obj = ds.best_frame(pid, cam, f_in, f_out)
         picks[(pid, cam, f_in)] = (f, obj)
         needed[cam].add(f)
@@ -328,7 +276,7 @@ def build_sightings(ds, vocab, build_sentence, emb, edge_id, pids, passes, seed)
     out = []
     dur = float(ds.m["duration_sec"])
     for k in passes:
-        for pid, cam, f_in, f_out, idx in apps:
+        for pid, cam, f_in, f_out, _ in apps:
             f, obj = picks[(pid, cam, f_in)]
             rng = random.Random(seed_of(seed, pid, cam, f_in, k))
             hard = (f_out - f_in) / ds.fps < HARD_MIN_SEC or obj.get("vis", 1.0) < HARD_MIN_VIS
@@ -353,9 +301,6 @@ def build_sightings(ds, vocab, build_sentence, emb, edge_id, pids, passes, seed)
                 "sentence_en": build_sentence(attrs, vocab),
                 "yolo_items": json.dumps(yolo_items(attrs)),
                 "quality": str(quality),
-                "emb_image": b64(emb.image(pid, k * n_apps[pid] + idx, FIDELITY_HARD if hard else FIDELITY_GOOD)),
-                "emb_model": EMB_MODEL,
-                "emb_dim": str(DIM),
             }
             if k == 0:
                 fields["frame_idx"] = str(f)  # 파일 시각 그대로일 때만
@@ -403,7 +348,6 @@ def main():
 
     ds = Dataset(args.dataset)
     vocab, build_sentence = load_common()
-    emb = FakeEmbedder(vocab, ds.persons, args.seed)
     if args.reset:
         reset_server(args.edge_id)
     edge = Api(args.server, args.edge_user, args.password)
@@ -421,10 +365,10 @@ def main():
 
     if not args.no_base:
         log(f"원본 목격 업로드 ({ds.m['scenario_id']}, edge_id={args.edge_id})")
-        upload(edge, build_sightings(ds, vocab, build_sentence, emb, args.edge_id, None, [0], args.seed))
+        upload(edge, build_sightings(ds, vocab, build_sentence, args.edge_id, None, [0], args.seed))
     if args.replay > 0:
         log(f"반복 재생 1~{args.replay}회차 업로드 ({','.join(sorted(replay_pids)) if replay_pids else '전체'})")
-        upload(edge, build_sightings(ds, vocab, build_sentence, emb, args.edge_id, replay_pids,
+        upload(edge, build_sightings(ds, vocab, build_sentence, args.edge_id, replay_pids,
                                      list(range(1, args.replay + 1)), args.seed))
 
     if args.replay_every <= 0:
@@ -436,7 +380,7 @@ def main():
             time.sleep(args.replay_every)
             try:
                 log(f"반복 재생 {next_pass}회차")
-                upload(edge, build_sightings(ds, vocab, build_sentence, emb, args.edge_id, replay_pids,
+                upload(edge, build_sightings(ds, vocab, build_sentence, args.edge_id, replay_pids,
                                              [next_pass], args.seed))
                 next_pass += 1
             except (requests.RequestException, RuntimeError) as e:

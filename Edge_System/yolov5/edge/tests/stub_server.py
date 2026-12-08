@@ -6,7 +6,6 @@
     --fail-first N : 처음 N번의 sightings 요청은 503 (재시도 확인용)
 """
 import argparse
-import base64
 import json
 import os
 import re
@@ -26,7 +25,7 @@ import numpy as np
 from edge.vocab import FIELDS, UNKNOWN, build_sentence, field_values
 
 REQUIRED = ["camera_id", "edge_id", "track_id", "t_start", "t_end", "t_best", "frame_w", "frame_h",
-            "bbox", "attributes", "sentence_en", "emb_image", "emb_model", "emb_dim"]
+            "bbox", "attributes", "sentence_en"]
 ITEMS = {"backpack", "handbag", "umbrella", "suitcase"}
 ISO_RE = re.compile(r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?\+09:00$")
 
@@ -48,18 +47,6 @@ def parse_multipart(ctype, body):
         else:
             fields[name] = data.decode("utf-8")
     return fields, files
-
-
-def check_emb(s, dim, errors, key):
-    try:
-        v = np.frombuffer(base64.b64decode(s, validate=True), dtype="<f4")
-    except Exception:
-        errors[key] = "base64 아님"
-        return
-    if v.shape[0] != dim:
-        errors[key] = f"차원 {v.shape[0]} != emb_dim {dim}"
-    elif abs(float(np.linalg.norm(v)) - 1) > 1e-3:
-        errors[key] = f"L2 정규화 안 됨 (norm={np.linalg.norm(v):.4f})"
 
 
 def validate_sighting(f, files, cameras):
@@ -105,7 +92,6 @@ def validate_sighting(f, files, cameras):
         e["quality"] = "0~1 아님"
     if "frame_idx" in f:
         int(f["frame_idx"])
-    check_emb(f["emb_image"], int(f["emb_dim"]), e, "emb_image")
     crop = cv2.imdecode(np.frombuffer(files["image"], np.uint8), cv2.IMREAD_COLOR)
     frame = cv2.imdecode(np.frombuffer(files["frame_image"], np.uint8), cv2.IMREAD_COLOR)
     if crop is None or crop.shape[0] != 256:
@@ -192,8 +178,7 @@ def make_handler(stub):
                 stub.save_dir.mkdir(parents=True, exist_ok=True)
                 (stub.save_dir / f"{sid}_crop.jpg").write_bytes(files["image"])
                 (stub.save_dir / f"{sid}_frame.jpg").write_bytes(files["frame_image"])
-                meta = {k: v for k, v in f.items() if not k.startswith("emb_")}
-                (stub.save_dir / f"{sid}.json").write_text(json.dumps(meta, ensure_ascii=False, indent=1))
+                (stub.save_dir / f"{sid}.json").write_text(json.dumps(f, ensure_ascii=False, indent=1))
             say(f"sightings 201 id={sid} {f['track_id']} t={f['t_start'][11:23]}~{f['t_end'][11:23]} "
                 f"best={f['t_best'][11:23]} f={f.get('frame_idx')} bbox={f['bbox']} q={f.get('quality')} "
                 f"items={f.get('yolo_items')} | {f['sentence_en']} | {f.get('description_ko')}")

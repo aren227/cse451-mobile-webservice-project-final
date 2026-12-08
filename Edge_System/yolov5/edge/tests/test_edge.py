@@ -10,7 +10,6 @@ import pytest
 from edge.ai_worker import AIWorker, CropQueue
 from edge.attributes import NullVLM, merge_yolo_items
 from edge.bestshot import BestShotBuffer, Shot, crop_image, frame_image, quality
-from edge.embedder import decode_b64, encode_b64, l2norm
 from edge.metrics import Metrics
 from edge.timeutil import file_time, iso_ms, parse_iso
 from edge.tracker import Tracker
@@ -43,17 +42,6 @@ def test_describe_ko_and_yolo_merge():
     m = merge_yolo_items({**{f: UNKNOWN for f in FIELDS}, "bag": UNKNOWN}, ["backpack", "umbrella"])
     assert m["bag"] == "backpack" and m["carry"] == "umbrella"
     assert merge_yolo_items({"bag": "none", "carry": "none"}, ["backpack"])["bag"] == "none"  # VLM 판단 우선
-
-
-# ---- 임베딩 base64 ----
-def test_b64_roundtrip():
-    v = l2norm(np.random.default_rng(0).normal(size=512))
-    s = encode_b64(v)
-    back = decode_b64(s)
-    assert back.dtype == np.dtype("<f4") and back.shape == (512,)
-    assert np.array_equal(back, v.astype("<f4"))
-    assert abs(np.linalg.norm(back) - 1) < 1e-5
-    assert len(s) == 4 * ((512 * 4 + 2) // 3)  # 2048바이트 → base64 2732자
 
 
 # ---- 시각 ----
@@ -199,13 +187,6 @@ class CountMetrics(NullMetrics):
         self.c[key] = self.c.get(key, 0) + n
 
 
-class FakeEmbedder:
-    emb_model = "open_clip:ViT-B-32:laion2b_s34b_b79k"
-
-    def image(self, bgr):
-        return l2norm(np.ones(512))
-
-
 def crop_job(frame_idx=2886, track_id="edge-1:cam03:a3f2-57"):
     return CropJob(cam="cam03", track_id=track_id, t_start=file_time(T0, 2850, 15),
                    t_end=file_time(T0, 2976, 15), t_best=file_time(T0, 2886, 15), frame_idx=frame_idx, frame_w=1280,
@@ -224,7 +205,7 @@ def test_ai_worker_posts_contract_fields():
     srv, host = start_stub()
     try:
         m = CountMetrics()
-        ai = AIWorker(None, NullVLM(), FakeEmbedder(), ApiClient(host, password=PW), m, "edge-1", threading.Event())
+        ai = AIWorker(None, NullVLM(), ApiClient(host, password=PW), m, "edge-1", threading.Event())
         ai.handle(crop_job())
         ai.handle(crop_job(frame_idx=None, track_id="edge-1:cam03:a3f2-58"))  # 다른 트랙 (같은 트랙이면 200 갱신)
         assert srv.stub.stats["created"] == 2 and srv.stub.stats["rejected"] == 0 and m.c["sightings_sent"] == 2
@@ -235,10 +216,11 @@ def test_ai_worker_posts_contract_fields():
         assert json.loads(f["bbox"]) == [412, 120, 498, 356] and json.loads(f["yolo_items"]) == ["umbrella"]
         attrs = json.loads(f["attributes"])
         assert list(attrs) == FIELDS and attrs["carry"] == "umbrella"  # VLM unknown → YOLO 우산으로 채움
-        assert f["frame_idx"] == "2886" and f["emb_dim"] == "512" and f["quality"] == "0.8123"
+        assert f["frame_idx"] == "2886" and f["quality"] == "0.8123"
         assert f["description_ko"] == describe_ko(attrs) and f["sentence_en"] == build_sentence(attrs)
         assert "frame_idx" not in rtsp  # RTSP 모드는 frame_idx 없음
-        assert "client_uid" not in f and "emb_text" not in f  # 중복 판단은 track_id, 문장 임베딩은 안 보냄
+        assert "client_uid" not in f  # 중복 판단은 track_id
+        assert not [k for k in f if k.startswith("emb")]  # 임베딩 필드는 보내지 않음
     finally:
         srv.shutdown()
 
@@ -257,7 +239,7 @@ class RecordClient:
 def fields_and_files():
     """AI 워커가 만든 필드·파일 (스텁 검사를 통과하는 값)"""
     rec = RecordClient()
-    AIWorker(None, NullVLM(), FakeEmbedder(), rec, NullMetrics(), "edge-1", threading.Event()).handle(crop_job())
+    AIWorker(None, NullVLM(), rec, NullMetrics(), "edge-1", threading.Event()).handle(crop_job())
     return rec.sent[0]
 
 
@@ -291,8 +273,7 @@ def test_upload_auth_error_stops_edge():
             post_sighting(ApiClient(host, password="wrong"), fields, files, threading.Event(), (0.01,))
         stop = threading.Event()
         crops = CropQueue()
-        ai = AIWorker(crops, NullVLM(), FakeEmbedder(), ApiClient(host, password="wrong"), NullMetrics(), "edge-1",
-                      stop)
+        ai = AIWorker(crops, NullVLM(), ApiClient(host, password="wrong"), NullMetrics(), "edge-1", stop)
         crops.put(crop_job())
         ai.start()
         ai.join(timeout=10)
@@ -329,7 +310,6 @@ def test_example_config_matches_constructors():
 
     from edge.attributes import OllamaVLM, make_vlm
     from edge.detector import Detector
-    from edge.embedder import ClipEmbedder
     from edge.events import CameraEvents
     from edge.run import camera_specs
     from edge.vocab import EDGE_DIR
@@ -342,7 +322,6 @@ def test_example_config_matches_constructors():
     quality(textured(), np.array([500, 100, 620, 400.0]), 0.9, [], **cfg["bestshot"])
     det_args = set(inspect.signature(Detector).parameters)
     assert set(cfg["detector"]) - {"detect_fps"} <= det_args
-    assert set(cfg["clip"]) <= set(inspect.signature(ClipEmbedder).parameters)
     rtsp = dict(cfg, mode="rtsp", cameras=[{"id": "cam01", "source": "rtsp://localhost:8554/cam01"}])
     cams, start, fps = camera_specs(rtsp)
     assert cams[0]["source"].startswith("rtsp://") and start is None and fps is None

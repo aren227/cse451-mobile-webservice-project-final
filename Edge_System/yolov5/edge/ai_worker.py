@@ -1,7 +1,7 @@
-"""AI 워커: 크롭 큐 → VLM 속성 + CLIP 이미지 임베딩 → 서버 업로드 (POST /api/sightings/).
+"""AI 워커: 크롭 큐 → VLM 속성 → 서버 업로드 (POST /api/sightings/).
 
 검출 스레드와 분리 (VLM이 느려도 검출·추적은 안 막힘). 큐에서는 품질 높은 크롭부터 꺼냄.
-VLM 추론은 Ollama 프로세스에서, CLIP은 MPS에서 돌아서 이 스레드는 대부분 대기 상태 (GIL 영향 적음).
+VLM 추론은 Ollama 프로세스에서 돌아서 이 스레드는 대부분 대기 상태 (GIL 영향 적음).
 """
 import json
 import logging
@@ -10,7 +10,6 @@ import time
 
 from .attributes import merge_yolo_items
 from .bestshot import to_jpg
-from .embedder import encode_b64
 from .timeutil import iso_ms
 from .uploader import AuthError, post_sighting
 from .vocab import FIELDS, UNKNOWN, build_sentence, describe_ko
@@ -57,11 +56,10 @@ class CropQueue:
 
 
 class AIWorker(threading.Thread):
-    def __init__(self, crops, vlm, embedder, client, metrics, edge_id, stop):
+    def __init__(self, crops, vlm, client, metrics, edge_id, stop):
         super().__init__(name="ai-worker", daemon=True)
         self.crops = crops
         self.vlm = vlm
-        self.embedder = embedder
         self.client = client  # None이면 업로드 없이 로그만 (server.enabled: false)
         self.metrics = metrics
         self.edge_id = edge_id
@@ -76,16 +74,12 @@ class AIWorker(threading.Thread):
             if self.vlm.name != "none":
                 self.metrics.add(job.cam, "vlm_calls")
                 self.metrics.observe(job.cam, "vlm_sec", vlm_sec)
-        except Exception as e:  # VLM이 죽어도 임베딩만으로 목격 기록은 올림
+        except Exception as e:  # VLM이 죽어도 목격 기록(시각·위치·사진)은 올림
             log.warning("VLM 실패 (%s) → 속성 unknown으로 전송", e)
             attrs, vlm_sec = {f: UNKNOWN for f in FIELDS}, 0.0
         merged = merge_yolo_items(attrs, job.yolo_items)
         desc, sentence = describe_ko(merged), build_sentence(merged)
-
-        t0 = time.perf_counter()
-        emb_img = self.embedder.image(job.crop)  # 외형 → 서버가 같은 사람 묶기에 씀 (검색은 속성만, 텍스트 임베딩 없음)
-        clip_ms = (time.perf_counter() - t0) * 1000
-        log.info("속성 %s VLM %.2fs CLIP %.0fms → %s | %s", job.track_id, vlm_sec, clip_ms, sentence, desc)
+        log.info("속성 %s VLM %.2fs → %s | %s", job.track_id, vlm_sec, sentence, desc)
 
         fields = {  # multipart 텍스트 필드 (contracts §5.4). JSON 필드는 JSON 문자열로
             "camera_id": job.cam,
@@ -102,9 +96,6 @@ class AIWorker(threading.Thread):
             "sentence_en": sentence,
             "yolo_items": json.dumps(job.yolo_items),
             "quality": f"{job.quality:.4f}",
-            "emb_image": encode_b64(emb_img),
-            "emb_model": self.embedder.emb_model,
-            "emb_dim": str(emb_img.shape[0]),
         }
         if job.frame_idx is not None:  # 파일 모드만 (평가용)
             fields["frame_idx"] = str(job.frame_idx)

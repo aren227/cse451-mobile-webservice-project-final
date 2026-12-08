@@ -4,7 +4,7 @@
 
 구조:
   FrameSource ×N (스레드) → 검출 루프(메인 스레드, 카메라 배치 YOLOv5) → 카메라별 추적·이벤트·베스트샷
-  → 크롭 큐(품질 높은 것부터) → AI 워커(VLM + CLIP → POST /api/sightings/)
+  → 크롭 큐(품질 높은 것부터) → AI 워커(VLM → POST /api/sightings/)
   Metrics (10초마다)
 """
 import argparse
@@ -21,7 +21,6 @@ import yaml
 from .ai_worker import AIWorker, CropQueue
 from .attributes import make_vlm
 from .detector import Detector
-from .embedder import ClipEmbedder
 from . import preview
 from .events import CameraEvents
 from .metrics import Metrics
@@ -87,7 +86,7 @@ def wait_until(done, limit, stop, progress, every=10.0):
 
 
 def main():
-    ap = argparse.ArgumentParser(description="CCTV 에지: 검출·추적·베스트샷·VLM·임베딩·업로드")
+    ap = argparse.ArgumentParser(description="CCTV 에지: 검출·추적·베스트샷·VLM·업로드")
     ap.add_argument("--config", default="edge/config.yaml")
     ap.add_argument("--edge-id", help="설정의 edge_id 덮어쓰기 (평가 실행마다 다르게, 예: edge-eval-S1)")
     ap.add_argument("--cameras", help="이 에지가 맡을 카메라만 (쉼표 구분, 예: cam01,cam02)")
@@ -146,9 +145,6 @@ def main():
     detector = Detector(**dcfg)
     log.info("YOLOv5 로드 %.1fs (device=%s, classes=%s)", time.perf_counter() - t0, detector.device,
              "80개 전부" if detector.classes is None else detector.classes)
-    t0 = time.perf_counter()
-    embedder = ClipEmbedder(**(cfg.get("clip") or {}))
-    log.info("CLIP 로드 %.1fs (%s, dim=%d)", time.perf_counter() - t0, embedder.emb_model, embedder.emb_dim)
 
     # ---- 입력·이벤트 ----
     ecfg = dict(cfg.get("events") or {})
@@ -176,7 +172,7 @@ def main():
             quality_cfg=cfg.get("bestshot"), crop_margin=ccfg.get("margin", 0.1), crop_height=ccfg.get("height", 256),
             frame_width=ccfg.get("frame_width", 640), **ecfg)
 
-    ai = AIWorker(crops, vlm, embedder, client if upload_on else None, metrics, edge_id, stop)
+    ai = AIWorker(crops, vlm, client if upload_on else None, metrics, edge_id, stop)
     workers = [metrics, ai] + sources
     for w in workers:
         w.start()

@@ -1,6 +1,5 @@
 # 에지 시스템(Edge_System/yolov5/edge) 추가 의존성
 # 설치: uv pip install -r requirements.txt -r requirements-edge.txt
-open_clip_torch>=2.24.0  # CLIP 이미지/텍스트 임베딩 (ViT-B-32 laion2b)
 requests>=2.32.2         # REST 업로드, Ollama 호출
 PyYAML>=5.3.1            # config.yaml
 pytest>=8.0              # edge/tests
