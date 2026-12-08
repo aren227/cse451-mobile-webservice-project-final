@@ -8,20 +8,18 @@ from eval.tests.conftest import ATTRS, sighting
 
 
 class FakeClock:
-    """sleep 하면 시간이 흐르는 가짜 시계."""
+    """부를 때마다 step 초씩 흐르는 가짜 시계."""
 
-    def __init__(self):
-        self.t = 0.0
+    def __init__(self, step=0.0):
+        self.t, self.step = 0.0, step
 
     def __call__(self):
+        self.t += self.step
         return self.t
-
-    def sleep(self, s):
-        self.t += s
 
 
 def _snap(routes):
-    return {"case": {"emb_status": "ready", "candidates": [r["candidate"] for r in routes]}, "routes": routes}
+    return {"case": {"candidates": [r["candidate"] for r in routes]}, "routes": routes}
 
 
 def _route(cid, rank, sights):
@@ -72,26 +70,24 @@ def test_build_case_payload(small_ds):
     assert build_case_payload(small_ds, "P03") is None             # 등장 없음
 
 
-def test_run_case_polls_until_ready():
+def test_run_case_uses_candidates_from_create_response():
+    # 서버가 만들 때 바로 랭킹 → POST 응답만 쓰고 GET 폴링은 하지 않음
     ss = [sighting(1, "cam01", 1, [0, 0, 1, 1], ATTRS["P01"])]
-    api = MockSearchServer(ss, {1: "P01"}, ready_after=4)
-    clk = FakeClock()
-    cid, snap, lat = run_case(api, {"query_attrs": ATTRS["P01"]}, timeout=10, poll=0.5, clock=clk, sleep=clk.sleep)
-    assert lat["ready_sec"] == 2.0 and not lat["timed_out"]
-    assert snap["case"]["emb_status"] == "ready"
+    api = MockSearchServer(ss, {1: "P01"})
+    cid, snap, lat = run_case(api, {"query_attrs": ATTRS["P01"]}, clock=FakeClock(step=0.25))
+    assert lat == {"create_sec": 0.25}
     assert snap["routes"][0]["sightings"][0]["id"] == 1
+    assert [c[0] for c in api.calls] == ["create_case", "get_route"]
 
 
-def test_run_case_timeout_without_edge_has_no_candidates():
-    # 에지가 꺼져 있으면 임베딩이 안 와서 후보도 없음 → 놓침
+def test_run_case_falls_back_to_one_get_when_create_has_no_candidates():
     ss = [sighting(1, "cam01", 1, [0, 0, 1, 1], ATTRS["P01"])]
-    api = MockSearchServer(ss, {1: "P01"}, never_ready=True)
-    clk = FakeClock()
-    _, snap, lat = run_case(api, {"query_attrs": ATTRS["P01"]}, timeout=3, poll=0.5, clock=clk, sleep=clk.sleep)
-    assert lat["timed_out"] and lat["ready_sec"] is None
-    assert snap["case"]["emb_status"] == "pending" and snap["routes"] == []
-    r = evaluate_snapshot(snap, "P01", lambda s: None, {1}, ["cam01"])
-    assert not r["top5"] and not r["no_match"]
+    api = MockSearchServer(ss, {1: "P01"})
+    real_create = api.create_case
+    api.create_case = lambda p: {k: v for k, v in real_create(p).items() if k != "candidates"}
+    _, snap, _ = run_case(api, {"query_attrs": ATTRS["P01"]}, clock=FakeClock())
+    assert [c[0] for c in api.calls] == ["create_case", "get_case", "get_route"]
+    assert snap["routes"][0]["sightings"][0]["id"] == 1
 
 
 def test_route_api_failure_falls_back_to_rep_and_last():
@@ -107,10 +103,9 @@ def test_route_api_failure_falls_back_to_rep_and_last():
 def test_search_metrics_end_to_end_with_mock(fake_ds):
     ss, truth = make_fake_sightings(fake_ds, seed=5, p_miss=0.0, p_attr_err=0.0, p_unknown=0.0, p_fp=0.1)
     ms = match_all(ss, fake_ds)
-    api = MockSearchServer(ss, truth, ready_after=3)
-    clk = FakeClock()
+    api = MockSearchServer(ss, truth)
     pid_of = lambda s: truth.get(s["id"])  # noqa: E731
-    res = search_metrics(api, fake_ds, pid_of, ms, clock=clk, sleep=clk.sleep, log=lambda *_: None)
+    res = search_metrics(api, fake_ds, pid_of, ms, clock=FakeClock(), log=lambda *_: None)
     rows = [p for p in res["per_person"] if p.get("final")]
     assert rows and all(p["final"]["top5"] for p in rows)
     # 속성이 정확하고 묶기가 완벽하면 정답 후보 동선 = 그 인물 목격 전부
@@ -127,10 +122,8 @@ def test_search_metrics_end_to_end_with_mock(fake_ds):
 def test_search_metrics_with_mixed_routes_lowers_precision(fake_ds):
     ss, truth = make_fake_sightings(fake_ds, seed=5, p_miss=0.0, p_attr_err=0.0, p_unknown=0.0, p_fp=0.0)
     ms = match_all(ss, fake_ds)
-    api = MockSearchServer(ss, truth, ready_after=2, p_mix=1.0, seed=1)
-    clk = FakeClock()
-    res = search_metrics(api, fake_ds, lambda s: truth.get(s["id"]), ms, clock=clk, sleep=clk.sleep,
-                         log=lambda *_: None)
+    api = MockSearchServer(ss, truth, p_mix=1.0, seed=1)
+    res = search_metrics(api, fake_ds, lambda s: truth.get(s["id"]), ms, clock=FakeClock(), log=lambda *_: None)
     s = res["summary"]["final"]
     assert s["n"] > 0 and s["route_precision_hits"] < 1.0
 
@@ -138,7 +131,7 @@ def test_search_metrics_with_mixed_routes_lowers_precision(fake_ds):
 def test_errors_count_as_misses(fake_ds):
     ss, truth = make_fake_sightings(fake_ds, seed=5, p_miss=0.0, p_attr_err=0.0, p_unknown=0.0, p_fp=0.0)
     ms = match_all(ss, fake_ds)
-    api = MockSearchServer(ss, truth, ready_after=2)
+    api = MockSearchServer(ss, truth)
     real_create = api.create_case
 
     def flaky_create(payload):   # P01 수색만 서버 오류
@@ -146,8 +139,7 @@ def test_errors_count_as_misses(fake_ds):
             raise ApiError(500, "boom", "/api/cases/")
         return real_create(payload)
     api.create_case = flaky_create
-    clk = FakeClock()
-    res = search_metrics(api, fake_ds, lambda s: truth.get(s["id"]), ms, clock=clk, sleep=clk.sleep, log=lambda *_: None)
+    res = search_metrics(api, fake_ds, lambda s: truth.get(s["id"]), ms, clock=FakeClock(), log=lambda *_: None)
     f = res["summary"]["final"]
     n_ok = sum(1 for p in res["per_person"] if p.get("final"))
     assert f["n_error"] == 1 and f["n"] == n_ok + 1           # 오류 인물도 분모에
@@ -155,7 +147,7 @@ def test_errors_count_as_misses(fake_ds):
 
 
 def test_no_match_when_ranking_returns_empty():
-    snap = {"case": {"emb_status": "ready", "candidates": []}, "routes": []}
+    snap = {"case": {"candidates": []}, "routes": []}
     r = evaluate_snapshot(snap, "P01", lambda s: None, {1}, ["cam01"])
     assert r["no_match"] and not r["top5"] and r["hit_rank"] is None
 

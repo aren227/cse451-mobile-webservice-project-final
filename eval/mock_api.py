@@ -1,8 +1,8 @@
 """서버 없이 검색 지표 로직을 돌리기 위한 가짜 API (테스트·--mock-search 전용, 실제 성능 아님).
 
-- 랭킹: attributes.json 가중치·유사도로 속성 점수 (서버 §8.7 의 attr 부분만)
+- 랭킹: attributes.json 가중치·유사도로 속성 점수 + 묶음 크기 가산·작은 잡음 (서버 점수와 똑같지는 않음)
 - 묶기: truth pid 로 완벽하게 묶음 (오검출은 track 별). p_mix 확률로 다른 사람 목격 1개를 섞음
-- 상태: 생성 직후 pending(후보 없음) → ready_after 번째 GET 에 ready + 후보 (에지가 임베딩을 보낸 것처럼)
+- 상태: 서버처럼 생성 응답에 바로 순위 매긴 후보를 담음 (기다림 없음)
 """
 import random
 
@@ -22,14 +22,13 @@ def attr_score(query, attrs, vocab):
 
 
 class MockSearchServer:
-    def __init__(self, sightings, truth, ready_after=4, p_mix=0.0, seed=0, never_ready=False):
+    def __init__(self, sightings, truth, p_mix=0.0, seed=0):
         self.sightings = {s["id"]: s for s in sightings}
         self.groups = {}
         for s in sightings:
             key = truth.get(s["id"]) or f"track:{s['track_id']}"
             self.groups.setdefault(key, []).append(s)
         self.vocab = load_vocab()
-        self.ready_after, self.never_ready = ready_after, never_ready
         self.rng = random.Random(seed)
         self.p_mix = p_mix
         self.cases, self.cands, self.closed = {}, {}, []
@@ -55,7 +54,6 @@ class MockSearchServer:
             self._next_cand += 1
             self.cands[cid] = route
             out.append({"id": cid, "case_id": case["id"], "rank": rank, "score": round(sc, 4),
-                        "attr_score": round(sc, 4), "emb_score": 0.5,
                         "matched_attrs": {}, "num_sightings": len(route), "rep_sighting": best,
                         "last_sighting": route[-1], "confirmed": False})
         return out
@@ -65,17 +63,14 @@ class MockSearchServer:
         self.calls.append(("create_case", payload))
         cid = self._next_case
         self._next_case += 1
-        case = {"id": cid, "status": "active", "emb_status": "pending", "candidates": [], "polls": 0, **payload}
+        case = {"id": cid, "status": "active", **payload}
+        case["candidates"] = self._rank(case)
         self.cases[cid] = case
-        return {k: v for k, v in case.items() if k != "polls"}
+        return dict(case)
 
     def get_case(self, cid):
         self.calls.append(("get_case", cid))
-        case = self.cases[cid]
-        case["polls"] += 1
-        if not self.never_ready and case["polls"] >= self.ready_after and case["emb_status"] != "ready":
-            case.update(emb_status="ready", candidates=self._rank(case))
-        return {k: v for k, v in case.items() if k != "polls"}
+        return dict(self.cases[cid])
 
     def get_route(self, cand_id):
         self.calls.append(("get_route", cand_id))

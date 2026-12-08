@@ -1,6 +1,6 @@
 """검색 지표: 인물별 GT 속성으로 수색 생성 → Top-1/Top-5, 동선 정밀도/재현율, 카메라 순서 편집거리, 응답 시간.
 
-후보는 에지가 검색어 임베딩을 보낸 뒤(emb_status=ready)에만 나온다 → 평가 중 에지가 켜져 있어야 한다.
+서버는 수색을 만들면서 바로 속성 점수로 순위를 매겨 POST 응답에 후보를 담아 준다 → 기다리지 않고 그 응답으로 평가.
 
 후보의 pid = 동선(route) 목격들 중 과반(> 50%)이 같은 pid 일 때 그 pid.
 동선 지표는 Top-5 안의 정답 후보(가장 높은 순위)로 계산한다.
@@ -45,20 +45,14 @@ def fetch_routes(client, case, k=5):
     return out
 
 
-def run_case(client, payload, timeout=20.0, poll=0.5, k=5, clock=time.monotonic, sleep=time.sleep):
-    """수색 생성 → emb_status ready(에지가 임베딩을 보내 랭킹 끝남) 또는 timeout까지 폴링 → 마지막 상태 스냅샷."""
+def run_case(client, payload, k=5, clock=time.monotonic):
+    """수색 생성 → 응답에 이미 순위가 매겨진 후보로 스냅샷. create_sec = POST 부터 후보를 받을 때까지(초)."""
     t0 = clock()
     case = client.create_case(payload)
     cid = case["id"]
-    lat = {"create_sec": round(clock() - t0, 3), "ready_sec": None, "timed_out": False}
-    while case.get("emb_status") != "ready":
-        if clock() - t0 >= timeout:
-            lat["timed_out"] = True
-            break
-        sleep(poll)
+    if "candidates" not in case:  # 응답에 후보가 빠진 서버여도 GET 한 번이면 같은 결과
         case = client.get_case(cid)
-    if not lat["timed_out"]:
-        lat["ready_sec"] = round(clock() - t0, 3)
+    lat = {"create_sec": round(clock() - t0, 3)}
     snap = {"case": case, "routes": fetch_routes(client, case, k), "t": round(clock() - t0, 3)}
     return cid, snap, lat
 
@@ -76,14 +70,13 @@ def evaluate_snapshot(snap, pid, pid_of, pid_sids, gt_route, k=5, cams=None):
         cand_pid = top[0][0] if top and top[0][1] > len(sights) / 2 else None
         c = r["candidate"]
         rows.append({"pos": pos, "id": c.get("id"), "rank": c.get("rank"), "score": c.get("score"),
-                     "attr_score": c.get("attr_score"), "emb_score": c.get("emb_score"),
                      "num_route": len(sights), "pid": cand_pid,
                      "pid_frac": round(top[0][1] / len(sights), 3) if top and sights else 0.0,
                      "route_source": r["route_source"]})
     hit = next((row for row in rows if row["pid"] == pid and row["pos"] <= k), None)
-    emb = snap["case"].get("emb_status")
     n_cand = len(snap["case"].get("candidates") or [])
-    res = {"emb_status": emb, "num_candidates": n_cand, "no_match": emb == "ready" and n_cand == 0,  # §5.3 유사 후보 없음
+    # 만들 때 바로 랭킹하므로 후보가 비면 = 유사 후보 없음 (§5.3)
+    res = {"num_candidates": n_cand, "no_match": n_cand == 0,
            "candidates": rows,
            "hit_rank": hit["pos"] if hit else None,
            "top1": bool(hit and hit["pos"] == 1), "top5": bool(hit and hit["pos"] <= 5),
@@ -129,8 +122,7 @@ def summarize(per_person):
     }
 
 
-def search_metrics(client, ds, pid_of, matches, pids=None, timeout=20.0, poll=0.5, k=5,
-                   keep_cases=False, log=print, clock=time.monotonic, sleep=time.sleep):
+def search_metrics(client, ds, pid_of, matches, pids=None, k=5, keep_cases=False, log=print, clock=time.monotonic):
     pid_sids = {}
     for m in matches:
         if m.get("pid"):
@@ -145,7 +137,7 @@ def search_metrics(client, ds, pid_of, matches, pids=None, timeout=20.0, poll=0.
             continue
         cid = None
         try:
-            cid, snap, lat = run_case(client, payload, timeout, poll, k, clock, sleep)
+            cid, snap, lat = run_case(client, payload, k, clock)
             gt_route = ds.gt_route(pid)
             row = {"pid": pid, "role": role, "case_id": cid, "latency": lat, "gt_route": gt_route,
                    "num_gt_sightings": len(pid_sids.get(pid, ())),
@@ -153,7 +145,7 @@ def search_metrics(client, ds, pid_of, matches, pids=None, timeout=20.0, poll=0.
                                               cams=set(ds.cameras))}
             per_person.append(row)
             f = row["final"]
-            log(f"  [search] {pid} case={cid} emb={f['emb_status']} hit_rank={f['hit_rank']} t_ready={lat['ready_sec']}")
+            log(f"  [search] {pid} case={cid} cands={f['num_candidates']} hit_rank={f['hit_rank']} t={lat['create_sec']}")
         except ApiError as e:
             per_person.append({"pid": pid, "role": role, "error": str(e)})
             log(f"  [search] {pid}: ERROR {e}")
@@ -168,12 +160,11 @@ def search_metrics(client, ds, pid_of, matches, pids=None, timeout=20.0, poll=0.
         "per_person": per_person,
         "summary": {"final": summarize(per_person)},
         "num_skipped": sum(1 for p in per_person if p.get("skipped")),
-        "latency": {
-            "ready_sec_mean": _mean([x["ready_sec"] for x in lats]),
-            "ready_sec_max": max([x["ready_sec"] for x in lats if x["ready_sec"] is not None], default=None),
-            "num_timed_out": sum(1 for x in lats if x["timed_out"]),
+        "latency": {  # 수색 생성 → 후보 (서버 랭킹 포함)
+            "create_sec_mean": _mean([x["create_sec"] for x in lats]),
+            "create_sec_max": max([x["create_sec"] for x in lats], default=None),
         },
-        "params": {"timeout": timeout, "poll": poll, "k": k},
+        "params": {"k": k},
     }
     if ds.target:
         out["target"] = next((p for p in per_person if p["pid"] == ds.target), None)

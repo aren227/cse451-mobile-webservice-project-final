@@ -123,14 +123,13 @@ def chart_search(search, path):
     a1.grid(axis="x", visible=False)
     rows = [p for p in search["per_person"] if p.get("latency")]
     pids = [p["pid"] for p in rows]
-    ready = [p["latency"]["ready_sec"] for p in rows]
+    secs = [p["latency"]["create_sec"] for p in rows]
     xs = np.arange(len(pids))
-    a2.scatter(xs, [v if v is not None else np.nan for v in ready], s=40, color=SERIES[0], zorder=3,
-               edgecolor=SURFACE, linewidth=1.5)
+    a2.scatter(xs, secs, s=40, color=SERIES[0], zorder=3, edgecolor=SURFACE, linewidth=1.5)
     a2.set_xticks(xs, pids, rotation=45 if len(pids) > 10 else 0)
-    a2.set_ylabel("seconds after POST /api/cases/")
+    a2.set_ylabel("seconds")
     a2.set_ylim(bottom=0)
-    a2.set_title("Time until results (edge sent query embedding)")
+    a2.set_title("Time until candidates (POST /api/cases/ response)")
     return _save(fig, path)
 
 
@@ -251,16 +250,15 @@ def write_report(out_dir, metrics):
         L += ["## 3. 검색 (Top-k · 동선)", ""]
         if se.get("mock"):
             L += ["> **주의: MOCK 서버 결과** — 지표 계산 경로 검증용이며 실제 검색 성능이 아님.", ""]
-        p = se["params"]
-        L += ["인물마다 GT 속성으로 수색 생성 (실종 시각 = 시나리오 시작, 후보 범위는 시간 조건만), "
-              f"`emb_status=ready`(에지가 검색어 임베딩을 보내 랭킹 끝남) 또는 {p['timeout']}초까지 {p['poll']}초 간격 폴링. "
+        L += ["인물마다 GT 속성으로 수색 생성 (실종 시각 = 시나리오 시작, 후보 범위는 시간 조건만). "
+              "서버가 만들면서 바로 속성 점수로 순위를 매기므로 `POST /api/cases/` 응답의 후보로 평가. "
               "후보 pid = 동선 목격 과반의 pid.", "",
               "**해석 주의**",
               "- 검색어 = 그 인물의 GT 속성 9개 전부(`none` 포함) → 실제 신고로 아는 인상착의보다 정보가 많으므로 **상한값**이다.",
               "- 후보 pid는 동선 목격의 과반으로 정함(매칭 안 된 목격도 분모). 한 인물이 여러 후보로 쪼개지면 "
               "가장 높은 순위 조각 하나만 정답으로 보고, 동선 정밀도·재현율·편집거리도 그 조각 기준이다.",
-              "- 검색 중 오류 난 인물은 **놓침으로 셈**(분모 유지), 후보 없음(유사 후보 없음)과 시간 안에 결과가 안 나온 경우"
-              "(에지 꺼짐)도 놓침. GT 등장이 없는 인물은 검색하지 않음.",
+              "- 검색 중 오류 난 인물은 **놓침으로 셈**(분모 유지), 후보 없음(유사 후보 없음)도 놓침. "
+              "GT 등장이 없는 인물은 검색하지 않음.",
               "- 검색은 서버의 모든 목격을 대상으로 한다(`--edge-id`는 검출·속성 평가에만 적용) → "
               "평가 전에 `clear_sightings`로 다른 기록을 지울 것.", ""]
         fs = se["summary"].get("final") or {}
@@ -274,22 +272,22 @@ def write_report(out_dir, metrics):
         L += [f"- 최종 n = {fs.get('n', 0)} (그중 오류 {fs.get('n_error', 0)}명·후보 없음 {fs.get('n_no_match', 0)}명은 놓침으로 포함), "
               f"GT 등장 없어 제외 {se.get('num_skipped', 0)}명", ""]
         lat = se["latency"]
-        L += [f"- 응답 시간: 검색 결과(임베딩 ready)까지 평균 {_f(lat['ready_sec_mean'], 2)}초 "
-              f"(최대 {_f(lat['ready_sec_max'], 2)}), 타임아웃 {lat['num_timed_out']}건", ""]
+        L += [f"- 응답 시간: 수색 생성 → 후보(서버 랭킹 포함) 평균 {_f(lat['create_sec_mean'], 2)}초 "
+              f"(최대 {_f(lat['create_sec_max'], 2)})", ""]
         prow = []
         for pp in se["per_person"]:
             if pp.get("final"):
                 fi = pp["final"]
                 prow.append([pp["pid"] + (" (타깃)" if pp["pid"] == meta["target"] else ""), pp.get("role") or "",
-                             fi["emb_status"] or "", _f(fi["hit_rank"]),
+                             fi["num_candidates"], _f(fi["hit_rank"]),
                              _f(fi["route_precision"], 2), _f(fi["route_recall"], 2),
                              "→".join(fi["route_cams"] or []) or "–", "→".join(fi["gt_cams"]) or "–",
-                             _f(fi["norm_edit_dist"], 2), _f(pp["latency"]["ready_sec"], 2)])
+                             _f(fi["norm_edit_dist"], 2), _f(pp["latency"]["create_sec"], 2)])
             else:
                 prow.append([pp["pid"], pp.get("role") or "", pp.get("skipped") or ("ERROR: " + pp.get("error", "")[:60])]
                             + [""] * 7)
-        L += ["### 인물별", "", _table(["인물", "역할", "임베딩", "정답 순위", "정밀도", "재현율",
-                                       "후보 동선", "정답 동선", "편집거리", "결과(초)"], prow), ""]
+        L += ["### 인물별", "", _table(["인물", "역할", "후보 수", "정답 순위", "정밀도", "재현율",
+                                       "후보 동선", "정답 동선", "편집거리", "응답(초)"], prow), ""]
         L += [f"![search](charts/{chart_search(se, charts / 'search.png')})", ""]
 
     ed = metrics.get("edge")

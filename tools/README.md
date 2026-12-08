@@ -12,7 +12,7 @@ uv venv --python 3.12 eval/.venv && uv pip install --python eval/.venv/bin/pytho
 | `overlay_gt.py` | GT bbox 오버레이 영상 + 컨택트 시트 + GT 형식 검사 |
 | `stream_feeds.sh` | MediaMTX(Docker) + 카메라별 ffmpeg 반복 재생 → RTSP |
 | `stop_feeds.sh` | `stream_feeds.sh stop` 단축 |
-| `seed_demo_data.py` | 앱 시연용 가짜 에지 (GT 등장마다 목격 1개 업로드, 검색어 임베딩 응답, 반복 재생 알림) |
+| `seed_demo_data.py` | 앱 시연용 가짜 에지 (GT 등장마다 목격 1개 업로드, 반복 재생 알림) |
 | `videoio.py` | 공용: ffmpeg 파이프 H.264 쓰기, 시각 포맷 |
 
 ## make_fake_dataset.py
@@ -59,7 +59,7 @@ tools/stream_feeds.sh stop                             # = tools/stop_feeds.sh
 ## seed_demo_data.py (시연 전용 — 평가 수치에 쓰지 않음)
 
 ```bash
-eval/.venv/bin/python tools/seed_demo_data.py --server http://127.0.0.1:8010 --reset --serve-search-jobs   # dataset/FAKE → 로컬 서버(이 Mac은 8010)
+eval/.venv/bin/python tools/seed_demo_data.py --server http://127.0.0.1:8010 --reset   # dataset/FAKE → 로컬 서버(이 Mac은 8010)
 eval/.venv/bin/python tools/seed_demo_data.py --skip-manifest --no-base --replay 1   # 타깃 재등장 → 알림
 eval/.venv/bin/python tools/seed_demo_data.py --server http://127.0.0.1:8010 --dataset dataset/S1 --no-base   # 카메라·지도만 등록
 ```
@@ -69,5 +69,6 @@ eval/.venv/bin/python tools/seed_demo_data.py --server http://127.0.0.1:8010 --d
 - `--reset`: `manage.py clear_sightings --edge-id demo-5578` → **데모 기록만** 삭제 (수색은 안 지움). 로컬 실행이라 `DJANGO_DEBUG=1`을 자동으로 넣음
 - 서버 카메라 좌표가 manifest 와 다르면 경고 후 확인 (`--yes` 로 덮어쓰기, 평가 서버에서는 `--skip-manifest`)
 - 비밀번호: `--password` 또는 환경변수 `DEMO_PASSWORD`. Django 폴더는 `Service_System/`
-- 가짜 임베딩은 정답 인물 정보가 들어가 실제 CLIP 보다 쉬움 → 시연 확인용
-- `--serve-search-jobs`가 에지의 검색어 임베딩 역할이다. 이것(또는 실제 에지)이 꺼져 있으면 앱에서 만든 수색은 "임베딩 대기"로 남고 후보·알림이 없다 (서버는 속성만으로 대신 랭킹하지 않음). 켜면 기다리던 수색도 바로 처리
+- 수색은 서버가 만들 때 바로 속성으로 순위를 매기므로, 목격을 올린 뒤에는 이 도구·에지가 꺼져 있어도 후보가 나온다. 계속 켜 둘 일은 `--replay-every` 알림 시연뿐
+- 가짜 사진 임베딩은 업로드 API에 필수라 계속 만든다. 서버는 같은 사람 묶기에만 쓴다(인상착의 9개 모두 같음 + 이동 가능 + 두 사진 코사인 ≥ 서버 기준값).
+  정답 인물 정보가 들어가 실제 CLIP 보다 쉬움(같은 인물 약 0.94, 짧거나 가려진 등장은 0.76~0.84) → 시연 확인용

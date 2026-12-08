@@ -5,7 +5,7 @@ Unity 실제 데이터와 에지가 준비되기 전에 Android 앱 전체 흐�
 확인하기 위한 도구. 에지·VLM·CLIP 없이 GT로 만든 값을 쓴다.
 
     eval/.venv/bin/python tools/seed_demo_data.py                        # dataset/FAKE → http://127.0.0.1:8000
-    eval/.venv/bin/python tools/seed_demo_data.py --reset --serve-search-jobs   # 초기화 + 업로드 + 검색어 임베딩 응답 (Ctrl-C로 종료)
+    eval/.venv/bin/python tools/seed_demo_data.py --reset                # 초기화 + 업로드
     eval/.venv/bin/python tools/seed_demo_data.py --no-base --skip-manifest --replay 1   # 타깃이 다시 카메라에 잡힘 → 알림
     eval/.venv/bin/python tools/seed_demo_data.py --dataset dataset/S1 --no-base   # 카메라·지도만 등록 (목격 업로드 없음)
 
@@ -16,18 +16,19 @@ Unity 실제 데이터와 에지가 준비되기 전에 Android 앱 전체 흐�
   3. tracks.json의 등장 구간마다: 가운데 프레임에서 GT bbox로 크롭(세로 256px)·전체 프레임(가로 640px, bbox 표시)을 잘라
      GT 속성(+가끔 오류·unknown), common/sentence.py 문장, 가짜 임베딩으로 POST /api/sightings/ (edge1, edge_id=demo-5578)
      ※ demo-5578 은 실제 에지(edge-5578)와 일부러 다르게 둠 → 실제 기록과 섞이지 않고 --reset 도 데모 기록만 지움
-  4. (--serve-search-jobs) GET /api/search-jobs/?status=pending 을 1초마다 확인해 검색어 임베딩을 보냄
-     (검색어 속성과 GT 속성이 가장 잘 맞는 인물들의 기준 벡터 평균 → full 랭킹이 의미 있게 나옴)
-  5. (--replay N / --replay-every SEC) 영상 반복 재생처럼 시각을 duration_sec씩 미룬 목격을 다시 올림 → 새 목격 알림
+  4. (--replay N / --replay-every SEC) 영상 반복 재생처럼 시각을 duration_sec씩 미룬 목격을 다시 올림 → 새 목격 알림
+  수색은 서버가 만들 때 바로 속성으로 순위를 매기므로 검색어 쪽은 할 일이 없다.
 
-가짜 임베딩 (512차원, L2 정규화 float32 → base64, contracts §3)
+가짜 사진 임베딩 (512차원, L2 정규화 float32 → base64, contracts §3). 업로드 API에 필수이고,
+서버는 같은 사람 묶기에만 쓴다: 인상착의 9개가 모두 같음 + 이동 가능 + 두 사진 코사인 ≥ 서버 기준값
   - 속성 값마다 무작위 단위 벡터 e[필드][값]. attr_vec(속성) = normalize(Σ e[f][v])  (unknown 제외)
   - 인물 기준 벡터 base = normalize(√0.6·attr_vec(GT) + √0.4·id_vec)  → 옷차림이 비슷한 인물끼리 어느 정도 가까움
   - emb_image = c·base + √(1-c²)·u  (u는 그 인물 안에서 서로 직교하고 base와도 직교하는 방향)
-    c = 0.97 (보통: 같은 인물끼리 코사인 0.94 → 서버 같은 사람 기준 SAME_PERSON_COS 0.85 통과)
-    c = 0.87 (1초 미만이거나 많이 가려진 등장: 한 장끼리는 코사인 0.84 < 0.85 이지만,
-              같은 인물 기록 2개 이상인 묶음의 평균 외형과는 0.86 이상 → 묶음에 들어감)
-  - emb_model = "fake:seed_demo_data:v1" (검색어 임베딩도 같은 이름이라 서버가 비교함)
+    → 같은 인물 두 장의 코사인 = c₁·c₂. 다른 인물은 옷차림이 같아도 그 약 0.6배
+    c = 0.97 (보통: 같은 인물끼리 0.94)
+    c = 0.87 (1초 미만이거나 많이 가려진 등장: 0.76~0.84 → 서버 기준값에 따라 따로 떨어질 수 있음)
+  - 속성에 오류·unknown을 섞은 기록(noisy_attrs)은 9개가 같지 않으므로 사진과 상관없이 따로 후보가 된다
+  - emb_model = "fake:seed_demo_data:v1" (실제 에지 기록과 구분)
 
 실행 환경: eval/.venv (opencv-python, numpy, requests).
 """
@@ -159,7 +160,6 @@ class FakeEmbedder:
     def __init__(self, vocab, persons, seed):
         rng = np.random.default_rng(seed)
         self.e = {(f, v): unit(rng.standard_normal(DIM)) for f in FIELDS for v in field_values(vocab, f)}
-        self.persons = persons                 # pid → GT 속성
         self.base, self.dirs = {}, {}
         for pid in sorted(persons):
             idv = unit(rng.standard_normal(DIM))
@@ -175,39 +175,6 @@ class FakeEmbedder:
     def image(self, pid, index, fidelity):
         u = self.dirs[pid][:, index % NOISE_DIRS]
         return unit(fidelity * self.base[pid] + np.sqrt(1 - fidelity ** 2) * u)
-
-    def query(self, vocab, query_attrs):
-        """검색어 속성과 GT 속성이 가장 잘 맞는 인물들의 기준 벡터 평균"""
-        scores = {pid: attr_match(vocab, query_attrs, gt) for pid, gt in self.persons.items()}
-        best = max(scores.values())
-        pids = sorted(p for p, s in scores.items() if s >= best - 1e-9)
-        return unit(np.mean([self.base[p] for p in pids], axis=0)), pids, best
-
-
-def attr_match(vocab, query, gt):
-    """서버 속성 점수와 같은 방식(가중치·부분 점수)으로 GT와 비교"""
-    sim = defaultdict(float)
-    for key, rows in vocab["similarity"].items():
-        if isinstance(rows, list):
-            for a, b, v in rows:
-                sim[(key, a, b)] = sim[(key, b, a)] = float(v)
-    num = den = 0.0
-    for f, q in (query or {}).items():
-        if q in (None, "", "unknown") or f not in FIELDS:
-            continue
-        w = float(vocab["score_weights"].get(f, 0))
-        g = gt.get(f)
-        s = 1.0 if q == g else sim[("colors" if f in COLOR_FIELDS else f, q, g)]
-        num += w * s
-        den += w
-    return num / den if den else 0.0
-
-
-def query_from_text(text, persons, vocab, build_sentence):
-    """관리자 권한이 없을 때: 검색어 문장과 단어가 가장 많이 겹치는 인물의 GT 속성을 검색어로 가정"""
-    words = set(text.lower().replace(",", " ").replace(".", " ").split())
-    best = max(persons, key=lambda p: len(words & set(build_sentence(persons[p], vocab).lower().split())))
-    return persons[best]
 
 
 # ---------------------------------------------------------------- 데이터셋 → 목격 기록
@@ -413,28 +380,6 @@ def upload(edge, items):
     log(f"목격 기록: 새로 {created}건, 이미 있음 {updated}건")
 
 
-# ---------------------------------------------------------------- 검색어 임베딩 작업
-
-def serve_jobs(edge, admin, emb, ds, vocab, build_sentence, done):
-    jobs = edge.call("GET", "/api/search-jobs/?status=pending")
-    for job in jobs:
-        if job["id"] in done:
-            continue
-        attrs = None
-        if admin is not None:
-            try:
-                attrs = admin.call("GET", f"/api/cases/{job['id']}/")["query_attrs"]
-            except RuntimeError as e:
-                log("  수색 조회 실패, 문장으로 대신:", e)
-        if attrs is None:
-            attrs = query_from_text(job["query_text_en"], ds.persons, vocab, build_sentence)
-        q, pids, best = emb.query(vocab, attrs)
-        r = edge.call("POST", f"/api/search-jobs/{job['id']}/embedding/",
-                      json={"emb": b64(q), "emb_model": EMB_MODEL, "emb_dim": DIM})
-        done.add(job["id"])
-        log(f"검색어 임베딩: 수색 #{job['id']} ← {'+'.join(pids)} (속성 일치 {best:.2f}) → {r}")
-
-
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--server", default="http://127.0.0.1:8000")
@@ -452,7 +397,6 @@ def main():
     ap.add_argument("--replay", type=int, default=0, help="반복 재생 1..N회차 목격을 바로 올림 (시각 +k·duration)")
     ap.add_argument("--replay-every", type=float, default=0, help="대기 중 SEC초마다 다음 회차를 올림")
     ap.add_argument("--replay-pids", default="target", help="반복 재생할 인물: target(기본) / all / P01,P03")
-    ap.add_argument("--serve-search-jobs", action="store_true", help="검색어 임베딩 작업에 계속 응답 (Ctrl-C로 종료)")
     args = ap.parse_args()
     if not args.password:
         ap.error("DEMO_PASSWORD 환경변수 또는 --password가 필요합니다 (기본값 없음)")
@@ -462,15 +406,9 @@ def main():
     emb = FakeEmbedder(vocab, ds.persons, args.seed)
     if args.reset:
         reset_server(args.edge_id)
-    try:
-        admin = Api(args.server, args.admin, args.password)
-    except SystemExit as e:
-        if not args.skip_manifest:
-            raise
-        log(e, "→ 관리자 없이 진행")
-        admin = None
     edge = Api(args.server, args.edge_user, args.password)
-    if not args.skip_manifest:
+    if not args.skip_manifest:  # 관리자 계정은 카메라·지도 등록에만 필요
+        admin = Api(args.server, args.admin, args.password)
         confirm_overwrite(admin, ds.m, args.yes)
         load_manifest(admin, ds.dir, ds.m)
 
@@ -489,26 +427,20 @@ def main():
         upload(edge, build_sightings(ds, vocab, build_sentence, emb, args.edge_id, replay_pids,
                                      list(range(1, args.replay + 1)), args.seed))
 
-    if not (args.serve_search_jobs or args.replay_every > 0):
+    if args.replay_every <= 0:
         return
-    log("대기 중 (Ctrl-C로 종료)" + (" — 검색어 임베딩 작업 응답" if args.serve_search_jobs else "")
-        + (f" — {args.replay_every:g}초마다 반복 재생" if args.replay_every > 0 else ""))
-    done, next_pass = set(), args.replay + 1
-    next_replay = time.monotonic() + args.replay_every
+    log(f"대기 중 (Ctrl-C로 종료) — {args.replay_every:g}초마다 반복 재생")
+    next_pass = args.replay + 1
     try:
         while True:
+            time.sleep(args.replay_every)
             try:
-                if args.serve_search_jobs:
-                    serve_jobs(edge, admin, emb, ds, vocab, build_sentence, done)
-                if args.replay_every > 0 and time.monotonic() >= next_replay:
-                    log(f"반복 재생 {next_pass}회차")
-                    upload(edge, build_sightings(ds, vocab, build_sentence, emb, args.edge_id, replay_pids,
-                                                 [next_pass], args.seed))
-                    next_pass += 1
-                    next_replay = time.monotonic() + args.replay_every
+                log(f"반복 재생 {next_pass}회차")
+                upload(edge, build_sightings(ds, vocab, build_sentence, emb, args.edge_id, replay_pids,
+                                             [next_pass], args.seed))
+                next_pass += 1
             except (requests.RequestException, RuntimeError) as e:
-                log("오류 (계속 시도):", e)
-            time.sleep(1.0)
+                log("오류 (다음 회차에 다시 시도):", e)
     except KeyboardInterrupt:
         log("종료")
 
