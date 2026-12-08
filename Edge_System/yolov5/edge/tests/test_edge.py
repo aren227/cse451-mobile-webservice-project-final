@@ -245,6 +245,27 @@ class RecordClient:
         return SimpleNamespace(status_code=201, json=lambda: {"id": 1})
 
 
+def test_ai_worker_skips_lower_quality_crop_of_sent_track():
+    """종료 때 크롭(품질 높음)을 먼저 보낸 트랙의 20초 중간 크롭(품질 낮음)은 VLM·업로드 없이 건너뜀"""
+    class CountVLM(NullVLM):
+        calls = 0
+
+        def extract(self, crop_bgr):
+            CountVLM.calls += 1
+            return super().extract(crop_bgr)
+
+    rec = RecordClient()
+    ai = AIWorker(None, CountVLM(), rec, NullMetrics(), "edge-1", threading.Event())
+    final, mid, better = crop_job(), crop_job(), crop_job()
+    mid.quality, better.quality = 0.5, 0.9
+    ai.handle(final)   # 0.81 보냄
+    ai.handle(mid)     # 0.5 ≤ 0.81 → 건너뜀
+    ai.handle(better)  # 0.9 > 0.81 → 보냄
+    ai.handle(crop_job(track_id="edge-1:cam03:a3f2-58"))  # 다른 트랙은 상관없음
+    assert CountVLM.calls == 3 and len(rec.sent) == 3
+    assert [d["quality"] for d, _ in rec.sent] == ["0.8123", "0.9000", "0.8123"]
+
+
 def fields_and_files():
     """AI 워커가 만든 필드·파일 (스텁 검사를 통과하는 값)"""
     rec = RecordClient()

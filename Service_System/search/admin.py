@@ -18,7 +18,7 @@ class MapInfoAdmin(admin.ModelAdmin):
 
 @admin.register(Sighting)
 class SightingAdmin(admin.ModelAdmin):
-    list_display = ('id', 'thumb', 'camera', 't_best', 'track_id', 'description_ko', 'quality')
+    list_display = ('id', 'thumb', 'camera', 't_best', 'edge_id', 'track_id', 'description_ko', 'quality')
     list_filter = ('camera', 'edge_id')
     search_fields = ('track_id', 'description_ko')
     date_hierarchy = 't_best'

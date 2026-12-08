@@ -65,8 +65,15 @@ class AIWorker(threading.Thread):
         self.edge_id = edge_id
         self.stop_event = stop
         self.fatal = None  # 계정·권한 오류 메시지 (있으면 run.py가 에지를 멈춤)
+        # 트랙별로 이미 보낸 크롭의 최고 품질. 큐는 품질 높은 것부터 꺼내므로 20초 중간 전송 크롭이 종료 때 크롭보다
+        # 늦게 나올 수 있음 → 서버는 품질이 더 높을 때만 사진·속성을 바꾸고 시간 구간은 min/max로 합치므로 보낼 필요 없음
+        self.sent_quality = {}
 
     def handle(self, job):
+        if job.quality <= self.sent_quality.get(job.track_id, -1.0):
+            log.info("건너뜀 %s q=%.3f (이미 q=%.3f 크롭을 보냄, VLM 호출 안 함)",
+                     job.track_id, job.quality, self.sent_quality[job.track_id])
+            return
         try:
             t0 = time.perf_counter()
             attrs = self.vlm.extract(job.crop)
@@ -101,10 +108,12 @@ class AIWorker(threading.Thread):
             fields["frame_idx"] = str(job.frame_idx)
         if self.client is None:
             log.info("(업로드 꺼짐) %s", job.track_id)
+            self.sent_quality[job.track_id] = job.quality
             return
         files = {"image": ("crop.jpg", to_jpg(job.crop), "image/jpeg"),
                  "frame_image": ("frame.jpg", to_jpg(job.frame_img), "image/jpeg")}
         if post_sighting(self.client, fields, files, self.stop_event):
+            self.sent_quality[job.track_id] = job.quality
             self.metrics.add(job.cam, "sightings_sent")
             self.metrics.observe(job.cam, "upload_latency", time.monotonic() - job.created_mono)
         else:
