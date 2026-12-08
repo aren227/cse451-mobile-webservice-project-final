@@ -14,7 +14,7 @@ from collections import defaultdict
 from datetime import timedelta
 from pathlib import Path
 
-from .common import ATTR_FIELDS, COLOR_FIELDS, REPO, field_values, iou, iso_ms, load_vocab, save_json
+from .common import ATTR_FIELDS, REPO, field_values, iou, iso_ms, load_vocab, save_json
 from .dataset import Dataset
 
 
@@ -33,12 +33,7 @@ def corrupt_attrs(attrs, rng, vocab, p_err, p_unknown):
         if r < p_unknown:
             out[f] = "unknown"
         elif r < p_unknown + p_err and g is not None:
-            key = "colors" if f in COLOR_FIELDS else f
-            similar = [y if x == g else x for x, y, _ in vocab["similarity"].get(key, []) if g in (x, y)]
-            if similar and rng.random() < 0.6:
-                out[f] = rng.choice(similar)
-            else:
-                out[f] = rng.choice([v for v in field_values(vocab, f) if v != g])
+            out[f] = rng.choice([v for v in field_values(vocab, f) if v != g])  # 틀린 값 = 같은 필드의 다른 값
         else:
             out[f] = g if g is not None else "unknown"
     return out

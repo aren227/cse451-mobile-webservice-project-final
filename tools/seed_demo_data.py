@@ -133,16 +133,17 @@ def load_manifest(admin, ds, m):
 def noisy_attrs(gt, vocab, rng, hard):
     p_unknown = 0.30 if hard else 0.04
     p_err = 0.05 if hard else 0.03
+    merged = vocab.get("merged_colors", {})  # Unity GT 의 navy·brown → black (어휘에서 뺀 색)
     out = {}
     for f in FIELDS:
         g = gt.get(f)
+        if f in COLOR_FIELDS:
+            g = merged.get(g, g)
         r = rng.random()
         if g is None or r < p_unknown:
             out[f] = "unknown"
         elif r < p_unknown + p_err:
-            key = "colors" if f in COLOR_FIELDS else f
-            similar = [b if a == g else a for a, b, _ in vocab["similarity"].get(key, []) if g in (a, b)]
-            out[f] = rng.choice(similar) if similar else rng.choice([v for v in field_values(vocab, f) if v != g])
+            out[f] = rng.choice([v for v in field_values(vocab, f) if v != g])  # 틀린 값 = 같은 필드의 다른 값
         else:
             out[f] = g
     return out

@@ -236,10 +236,10 @@ def write_report(out_dir, metrics):
     if attr and attr["num_sightings_evaluated"]:
         L += ["## 2. 속성 정확도 (VLM vs GT)", "",
               f"매칭된 목격 {attr['num_sightings_evaluated']}건 기준. 정확도 = 정답 / (정답 + 오답), `unknown`은 따로 셈. "
-              f"soft = attributes.json 유사도 부분 점수 평균 (unknown = 0.3).", ""]
-        L += [_table(["필드", "n", "정답", "오답", "unknown", "어휘 밖", "정확도", "정확도(unknown 포함)", "unknown 비율", "soft"], [
+              f"완전 일치만 정답 (부분 점수 없음). GT·예측의 navy·brown 은 black 으로 바꿔 비교.", ""]
+        L += [_table(["필드", "n", "정답", "오답", "unknown", "어휘 밖", "정확도", "정확도(unknown 포함)", "unknown 비율"], [
             [f, v["n"], v["correct"], v["wrong"], v["unknown"], v["invalid"], _f(v["accuracy"], pct=True),
-             _f(v["accuracy_all"], pct=True), _f(v["unknown_rate"], pct=True), _f(v["soft"], 3)]
+             _f(v["accuracy_all"], pct=True), _f(v["unknown_rate"], pct=True)]
             for f, v in attr["fields"].items()]), ""]
         L += [f"- 매크로 평균 정확도: **{_f(attr['macro_accuracy'], pct=True)}**, 마이크로: {_f(attr['micro_accuracy'], pct=True)}", ""]
         L += [f"![attr](charts/{chart_attr_accuracy(attr, charts / 'attr_accuracy.png')})", ""]

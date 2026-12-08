@@ -1,4 +1,5 @@
-from eval.common import collapse, edit_distance, iou, load_vocab, norm_edit_distance, similarity
+from eval.common import collapse, edit_distance, iou, load_vocab, merge_colors, norm_edit_distance
+from eval.mock_api import attr_score
 
 
 def test_iou():
@@ -22,10 +23,19 @@ def test_norm_edit_distance_and_collapse():
     assert norm_edit_distance(["c1"], []) == 1.0
 
 
-def test_similarity_matches_vocab():
+def test_merge_colors():
     v = load_vocab()
-    assert similarity(v, "top_color", "navy", "blue") == 0.6
-    assert similarity(v, "top_color", "blue", "navy") == 0.6
-    assert similarity(v, "bottom_type", "pants", "jeans") == 0.5
-    assert similarity(v, "top_color", "gray", "unknown") == v["similarity"]["unknown_score"]
-    assert similarity(v, "top_color", "red", "green") == 0.0
+    assert "navy" not in v["colors"] and "brown" not in v["colors"]
+    a = {"top_color": "navy", "bottom_color": "brown", "gender": "male", "hat": "navy"}
+    assert merge_colors(a, v) == {"top_color": "black", "bottom_color": "black", "gender": "male", "hat": "navy"}
+    assert a["top_color"] == "navy"                     # 사본을 돌려줌
+    assert merge_colors({}, v) == {} and merge_colors(None, v) is None
+
+
+def test_attr_score_counts_exact_matches():
+    v = load_vocab()
+    q = {"gender": "male", "top_color": "black", "bottom_color": "blue", "hat": None, "bag": "unknown"}
+    assert attr_score(q, {"gender": "male", "top_color": "black", "bottom_color": "blue"}, v) == 1.0
+    # 지정 3개 중 gender 만 같음 (unknown·다른 색은 0점, 부분 점수 없음)
+    assert attr_score(q, {"gender": "male", "top_color": "unknown", "bottom_color": "gray"}, v) == 1 / 3
+    assert attr_score({}, {"gender": "male"}, v) == 0.0

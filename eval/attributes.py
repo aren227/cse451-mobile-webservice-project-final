@@ -2,11 +2,12 @@
 
 필드별 correct / wrong / unknown / invalid(어휘 밖·누락).
 accuracy = correct / (correct + wrong + invalid)  ("unknown" 제외),
-accuracy_all = correct / 전체, soft = attributes.json similarity 기준 평균 부분 점수.
+accuracy_all = correct / 전체. 부분 점수 없음 (완전 일치만 정답).
+GT·예측의 navy·brown 등은 읽을 때 이미 merged_colors 로 바뀌어 있음 (dataset.py, run.py).
 """
 from collections import defaultdict
 
-from .common import ATTR_FIELDS, COLOR_FIELDS, field_values, load_vocab, similarity
+from .common import ATTR_FIELDS, COLOR_FIELDS, field_values, load_vocab
 
 
 def _rate(a, b):
@@ -54,7 +55,6 @@ def attribute_metrics(ds, sightings, matches, vocab=None, fields=ATTR_FIELDS):
             else:
                 st["wrong"] += 1
                 col = vals.index(p)
-            st["soft"] += similarity(vocab, f, g, p) if p in vals or p == unknown else 0.0
             if g in vals:
                 conf[f]["matrix"][vals.index(g)][col] += 1
             per_pid[pid]["n"] += 1
@@ -70,7 +70,7 @@ def attribute_metrics(ds, sightings, matches, vocab=None, fields=ATTR_FIELDS):
             "n": n, "correct": int(st["correct"]), "wrong": int(st["wrong"]), "unknown": int(st["unknown"]),
             "invalid": int(st["invalid"]), "gt_missing": int(st["gt_missing"]),
             "accuracy": _rate(st["correct"], known), "accuracy_all": _rate(st["correct"], n),
-            "unknown_rate": _rate(st["unknown"], n), "soft": _rate(st["soft"], n),
+            "unknown_rate": _rate(st["unknown"], n),
         }
     accs = [v["accuracy"] for v in fields_out.values() if v["accuracy"] is not None]
     tot_c = sum(v["correct"] for v in fields_out.values())

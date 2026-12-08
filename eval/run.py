@@ -16,7 +16,7 @@ from pathlib import Path
 
 from .api import ApiClient, ApiError
 from .attributes import attribute_metrics
-from .common import REPO, iso_ms, save_json
+from .common import REPO, iso_ms, merge_colors, save_json
 from .dataset import Dataset
 from .detection import detection_metrics
 from .edge import add_rule_args, load_metrics, max_realtime_feeds, rule_from_args, summarize_run
@@ -99,6 +99,8 @@ def main(argv=None):
             sys.exit(f"[eval] export failed: {e}")
         save_json(raw, out / "sightings.json")
         source = f"서버 `{args.server}` GET /api/sightings/"
+    raw = [dict(s, attributes=merge_colors(s["attributes"])) if s.get("attributes") else s
+           for s in raw]  # 옛 기록·파일의 navy·brown → black (attributes.json merged_colors)
     sightings, n_out = select_sightings(raw, ds, time_filter, edge_id=args.edge_id)
     print(f"[eval] sightings raw={len(raw)} used={len(sightings)} filtered_out={n_out}")
     if raw and not sightings:

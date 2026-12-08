@@ -58,3 +58,18 @@ def test_edge_id_filter_and_cams(fake_ds, tmp_path):
     assert list(m["detection"]["per_camera"]) == ["cam01"]
     assert m["detection"]["appearance_recall"] == 1.0          # 다른 카메라 등장은 놓침으로 안 셈
     assert m["meta"]["cams"] == ["cam01"]
+
+
+def test_old_sightings_merged_colors(fake_ds, tmp_path):
+    # 옛 기록(어휘 변경 전)의 navy·brown 은 읽을 때 black 으로 → 어휘 밖(invalid)이 아니라 정답
+    ss, _ = make_fake_sightings(fake_ds, seed=1, p_attr_err=0.0, p_unknown=0.0, p_fp=0.0)
+    old = [dict(s, attributes=dict(s["attributes"], top_color="navy", bottom_color="brown"))
+           if s["attributes"]["top_color"] == "black" and s["attributes"]["bottom_color"] == "black" else s for s in ss]
+    assert old != ss
+    sp = tmp_path / "s.json"
+    sp.write_text(json.dumps(old))
+    m = main(["--dataset", str(fake_ds.root), "--all-edges", "--sightings-file", str(sp), "--skip-search",
+              "--out", str(tmp_path / "out")])
+    for f in ("top_color", "bottom_color"):
+        v = m["attributes"]["fields"][f]
+        assert v["invalid"] == 0 and v["accuracy"] == 1.0

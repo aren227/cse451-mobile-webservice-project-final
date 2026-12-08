@@ -70,15 +70,15 @@ BLOG_USERNAME=… BLOG_PASSWORD=… Edge_System/yolov5/.venv/bin/python -m eval.
 |---|---|
 | `api.py` | REST 클라이언트 (토큰, DRF 페이지네이션, cases/route/close) |
 | `export.py` | `GET /api/sightings/` 전체 → JSON (`python -m eval.export --out …`) |
-| `dataset.py` | manifest / gt jsonl / tracks.json 로더 (`INCOMPLETE.txt` 있으면 거부, `--cams` 카메라 제한) |
+| `dataset.py` | manifest / gt jsonl / tracks.json 로더 (`INCOMPLETE.txt` 있으면 거부, `--cams` 카메라 제한). GT 속성의 navy·brown 은 읽을 때 black 으로 (`attributes.json` `merged_colors`) |
 | `match_gt.py` | 목격 ↔ GT: 같은 카메라·`frame_idx`에서 IoU 최대 인물, IoU ≥ 0.5 → pid. 그 프레임 줄이 없으면 ±2 안 가장 가까운 프레임. `frame_idx`가 없으면 `t_best`로 계산. 데이터셋 카메라·시나리오 시간(±5초)·edge_id 필터 |
 | `detection.py` | 등장 검출률, 등장당 목격 수(중복률), 비매칭 비율 |
-| `attributes.py` | 필드별 정확도·unknown 비율·soft 점수, 혼동 행렬 |
+| `attributes.py` | 필드별 정확도·unknown 비율, 혼동 행렬 |
 | `search.py` | 인물별 수색 생성(응답의 후보) → Top-1/Top-5, 동선 정밀도/재현율, 카메라 순서 정규화 편집거리, 응답 시간 |
 | `edge.py` | edge_metrics 요약, 최대 실시간 피드 수 (`python -m eval.edge summary|maxfeeds …`) |
 | `report.py` | report.md + matplotlib 차트 |
 | `fake_sightings.py` | 테스트·오프라인용 가짜 목격(누락·중복·bbox 잡음·속성 오류·오검출) / 가짜 edge_metrics |
-| `mock_api.py` | 서버 없이 검색 지표 로직을 돌리는 가짜 API |
+| `mock_api.py` | 서버 없이 검색 지표 로직을 돌리는 가짜 API (속성 점수 = 지정한 필드 중 값이 같은 필드 비율) |
 | `baseline.py` | §17.4 기본 시스템(중간 코드) 게시물 측정 (중간 코드 venv 로 실행) |
 
 ## 지표 정의
@@ -86,7 +86,7 @@ BLOG_USERNAME=… BLOG_PASSWORD=… Edge_System/yolov5/.venv/bin/python -m eval.
 - **등장 검출률**: `tracks.json` 등장 구간 중, 같은 pid·카메라로 매칭된 목격의 frame 이 구간 안(±`--appear-tol`초)에 1개 이상 있는 비율
 - **등장당 목격 수**: 검출된 등장 하나에 붙은 목격 수 평균 (1 = Change Detection 이상적). 히스토그램도 출력
 - **비매칭 비율**: IoU ≥ 0.5 인 GT 가 없는 목격 / 전체 (오검출·bbox 불량)
-- **속성 정확도**: 매칭된 목격의 `attributes` vs 그 인물 GT. 정확도 = 정답/(정답+오답+어휘 밖), `unknown`은 따로(비율), GT 가 null 인 필드는 제외. soft = attributes.json 유사도 부분 점수(unknown 0.3). 색 필드 혼동 행렬 차트
+- **속성 정확도**: 매칭된 목격의 `attributes` vs 그 인물 GT. 정확도 = 정답/(정답+오답+어휘 밖), `unknown`은 따로(비율), GT 가 null 인 필드는 제외. 완전 일치만 정답 (부분 점수 없음). 어휘에서 뺀 색(navy·brown)은 GT·목격 모두 읽을 때 black 으로 바꿔 비교 (`dataset.py`, `run.py`). 색 필드 혼동 행렬 차트
 - **검색**: 인물마다 GT 속성을 `query_attrs`로 `POST /api/cases/` (missing_time = 시나리오 시작. 서버 후보 범위는 시간 조건만) → 서버가 만들면서 바로 속성 점수로 순위를 매기므로 **응답의 `candidates`로 평가** (기다림·폴링 없음, 응답에 후보가 없으면 `GET /api/cases/{id}/` 한 번). 상위 5 후보마다 `GET /api/candidates/{id}/route/`
   - 후보 pid = 동선 목격의 과반(> 50%)이 매칭된 pid
   - Top-1 / Top-5 = 정답 후보의 순위

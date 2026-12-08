@@ -1,24 +1,22 @@
 """서버 없이 검색 지표 로직을 돌리기 위한 가짜 API (테스트·--mock-search 전용, 실제 성능 아님).
 
-- 랭킹: attributes.json 가중치·유사도로 속성 점수 + 묶음 크기 가산·작은 잡음 (서버 점수와 똑같지는 않음)
+- 랭킹: 속성 점수(지정한 필드 중 값이 같은 필드 비율, unknown 은 틀림) + 묶음 크기 가산·작은 잡음 (서버 점수와 똑같지는 않음)
 - 묶기: truth pid 로 완벽하게 묶음 (오검출은 track 별). p_mix 확률로 다른 사람 목격 1개를 섞음
 - 상태: 서버처럼 생성 응답에 바로 순위 매긴 후보를 담음 (기다림 없음)
 """
 import random
 
 from .api import ApiError
-from .common import load_vocab, similarity
+from .common import ATTR_FIELDS, load_vocab
 
 
 def attr_score(query, attrs, vocab):
-    w = vocab["score_weights"]
-    num = den = 0.0
-    for f, q in query.items():
-        if q is None or f not in w:
-            continue
-        num += w[f] * similarity(vocab, f, q, attrs.get(f))
-        den += w[f]
-    return num / den if den else 0.0
+    """지정한 필드 중 값이 똑같은 필드 수 / 지정한 필드 수 (unknown·빈 값은 틀림, 지정 없으면 0)."""
+    unknown = vocab.get("unknown_value", "unknown")
+    spec = [f for f in ATTR_FIELDS if query.get(f) not in (None, "", unknown)]
+    if not spec:
+        return 0.0
+    return sum(attrs.get(f) == query[f] for f in spec) / len(spec)
 
 
 class MockSearchServer:

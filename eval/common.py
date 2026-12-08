@@ -42,19 +42,18 @@ def field_values(vocab, field):
     return list(spec["values"].keys())
 
 
-def similarity(vocab, field, a, b):
-    """attributes.json similarity 표 기준 부분 점수 (서버 점수와 같은 규칙)."""
-    if a == b:
-        return 1.0
-    if b in (None, "") or a in (None, ""):
-        return 0.0
-    if b == vocab.get("unknown_value", "unknown"):
-        return vocab["similarity"]["unknown_score"]
-    key = "colors" if field in COLOR_FIELDS else field
-    for x, y, s in vocab["similarity"].get(key, []):
-        if {x, y} == {a, b}:
-            return float(s)
-    return 0.0
+def merge_colors(attrs, vocab=None):
+    """어휘에서 뺀 색(attributes.json merged_colors, 예: navy·brown)을 대신 쓰는 색(black)으로 바꾼 사본.
+    Unity GT·옛 목격 기록이 아직 뺀 색을 쓰므로 읽을 때 바꾼다. 다른 필드·값은 그대로."""
+    if not attrs:
+        return attrs
+    merged = (vocab or load_vocab()).get("merged_colors", {})
+    out = dict(attrs)
+    for f in COLOR_FIELDS:
+        v = out.get(f)
+        if isinstance(v, str) and v in merged:
+            out[f] = merged[v]
+    return out
 
 
 def iou(a, b):
