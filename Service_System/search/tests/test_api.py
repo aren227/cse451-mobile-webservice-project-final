@@ -16,7 +16,7 @@ SIGHTING_KEYS = {'id', 'camera', 'edge_id', 'track_id', 't_start', 't_end', 't_b
 CASE_KEYS = {'id', 'title', 'status', 'query_attrs', 'missing_time', 'created_at', 'closed_at'}
 CANDIDATE_KEYS = {'id', 'case_id', 'rank', 'score', 'matched_attrs',
                   'num_sightings', 'rep_sighting', 'last_sighting', 'confirmed'}
-NO_CANE = {**TARGET_ATTRS, 'carry': 'none'}  # 지팡이만 다른 사람: 다른 후보, S = 1 − 지팡이 몫 ≈ 0.93
+NO_CANE = {**TARGET_ATTRS, 'carry': 'none'}  # 지팡이만 다른 사람: 다른 후보, S = 지정한 7개 중 6개 ≈ 0.86
 ISO_MS = r'^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}\+09:00$'
 
 
@@ -186,6 +186,13 @@ class SightingUploadTest(SearchTestCase):
                 r = self.device_c.post('/api/sightings/', p, format='multipart')
                 self.assertEqual(r.status_code, 400)
                 self.assertIn(field, r.json())
+        # 어휘에서 뺀 남색·갈색(옛 에지)은 400이 아니라 검정으로 저장
+        p = upload_payload('cam03')
+        p['attributes'] = '{"top_color": "navy", "bottom_color": "brown"}'
+        r = self.device_c.post('/api/sightings/', p, format='multipart')
+        self.assertEqual(r.status_code, 201, r.content)
+        self.assertEqual((r.json()['attributes']['top_color'], r.json()['attributes']['bottom_color']), ('black', 'black'))
+        Sighting.objects.all().delete()
         p = upload_payload('cam03')
         del p['image']
         self.assertIn('image', self.device_c.post('/api/sightings/', p, format='multipart').json())
@@ -252,6 +259,9 @@ class CaseApiTest(SearchTestCase):
         self.assertEqual(r.status_code, 400)
         r = self.searcher_c.post('/api/cases/', {'query_attrs': {'shoe': 'red'}}, format='json')
         self.assertEqual(r.status_code, 400)
+        # 옛 앱의 남색은 검정으로
+        r = self.searcher_c.post('/api/cases/', {'query_attrs': {'top_color': 'navy'}}, format='json')
+        self.assertEqual((r.status_code, r.json()['query_attrs']['top_color']), (201, 'black'))
         # 인상착의를 하나도 지정하지 않으면 400 ('unknown'은 미지정)
         r = self.searcher_c.post('/api/cases/', {'query_attrs': {'gender': 'unknown'}}, format='json')
         self.assertEqual(r.status_code, 400)
@@ -309,7 +319,7 @@ class ConfirmTest(SearchTestCase):
         cam1, cam2 = make_camera('cam01', 0, 0), make_camera('cam02', 50, 0)
         for t, cam in ((400, cam1), (500, cam2)):
             make_sighting(cam, T0 + timedelta(seconds=t), TARGET_ATTRS)
-        # 지팡이만 다른 사람(S ≈ 0.93이라 기준 이상) → 따로 후보
+        # 지팡이만 다른 사람(S ≈ 0.86이라 기준 이상) → 따로 후보
         for t in (420, 520):
             make_sighting(cam1, T0 + timedelta(seconds=t), NO_CANE)
         self.case = self.create_case()
@@ -537,7 +547,7 @@ class TrackUpsertTest(SearchTestCase):
 
     def test_alert_not_duplicated_and_rematched_after_update(self):
         case = self.create_case()
-        # 처음엔 속성이 안 맞아(S ≈ 0.18) 알림 없음
+        # 처음엔 속성이 안 맞아(S = 0) 알림 없음
         self.send(T0 + timedelta(seconds=10), 0.5, {'gender': 'female', 'top_color': 'red'})
         self.assertFalse(alerts().exists())
         # 더 좋은 베스트샷이 오면서 속성이 맞음 → 다시 매칭해 알림 생성
@@ -568,13 +578,13 @@ class AlertScoreTest(SearchTestCase):
     def test_weak_match_does_not_alert(self):
         self.assertEqual(self.case['candidates'], [])
         self.upload({'gender': 'female', 'top_color': 'red'}, 60)
-        # 상의 색이 다르고 하의 색·소지품을 모름 → S ≈ 0.56 → 알림 없음
+        # 상의 색이 다르고 하의 색·소지품을 모름 → 7개 중 4개 = 0.57 → 알림 없음
         partial = {**TARGET_ATTRS, 'top_color': 'red', 'bottom_color': 'unknown', 'carry': 'unknown'}
         self.upload(partial, 120)
         self.assertFalse(alerts().exists())
-        # 지팡이만 다름 → S ≈ 0.93 → 알림, 알림 점수 = S
+        # 지팡이만 다름 → 7개 중 6개 = 0.857 → 알림, 알림 점수 = S
         self.upload(NO_CANE, 180)
-        self.assertAlmostEqual(alerts().get().score, 0.9263, places=4)
+        self.assertAlmostEqual(alerts().get().score, 0.8571, places=4)
 
 
 class SightingImageTest(SearchTestCase):

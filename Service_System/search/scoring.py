@@ -1,45 +1,22 @@
-"""검색 점수(인상착의만)와 같은 사람 판정 (DB 없이 계산)"""
+"""검색 점수(인상착의 중 맞은 비율)와 같은 사람 판정 (DB 없이 계산, 조정값은 이동 가능 조건뿐)"""
 import math
-from functools import lru_cache
 
 from django.conf import settings
 
-from .vocab import COLOR_FIELDS, FIELDS, get_vocab
+from .vocab import FIELDS, get_vocab
 
 
 def conf():
     return settings.SEARCH_CONFIG
 
 
-# ---------------------------------------------------------------- 속성 점수
-
-@lru_cache(maxsize=1)
-def _sim_table():
-    """(표 이름, a, b) → 부분 점수 (대칭)"""
-    table = {}
-    for key, rows in get_vocab()['similarity'].items():
-        if not isinstance(rows, list):
-            continue
-        for a, b, v in rows:
-            table[(key, a, b)] = float(v)
-            table[(key, b, a)] = float(v)
-    return table
-
-
-def attr_weights():
-    return conf().get('ATTR_WEIGHTS') or get_vocab()['score_weights']
-
+# ---------------------------------------------------------------- 속성 점수 (조정값 없음)
 
 def attr_sim(field, q, s):
-    """검색어 값 q와 목격 값 s의 유사도 → (점수, match/partial/mismatch/unknown)"""
-    vocab = get_vocab()
-    if s in (None, '', vocab['unknown_value']):
-        return float(vocab['similarity']['unknown_score']), 'unknown'
-    if q == s:
-        return 1.0, 'match'
-    key = 'colors' if field in COLOR_FIELDS else field
-    v = _sim_table().get((key, q, s), 0.0)
-    return (v, 'partial') if v > 0 else (0.0, 'mismatch')
+    """검색어 값 q와 목격 값 s → (점수, match/mismatch/unknown). 같으면 1, 다르거나 unknown이면 0 (부분 점수 없음)"""
+    if s in (None, '', get_vocab()['unknown_value']):
+        return 0.0, 'unknown'
+    return (1.0, 'match') if q == s else (0.0, 'mismatch')
 
 
 def specified(query_attrs):
@@ -49,24 +26,18 @@ def specified(query_attrs):
 
 
 def attr_score(query_attrs, attrs):
-    """지정된 속성의 가중 평균 → (점수 또는 None, matched_attrs)
+    """지정한 항목 중 목격 값이 똑같은 항목의 비율 → (점수 또는 None, matched_attrs). 항목별 가중치 없음
 
-    가중치가 있는 지정 필드가 하나도 없으면 점수는 None (속성 항목을 빼고 계산).
+    지정한 항목이 하나도 없으면 점수는 None.
     """
-    weights = attr_weights()
-    num = den = 0.0
-    matched = {}
-    for f, q in specified(query_attrs).items():
-        sim, label = attr_sim(f, q, (attrs or {}).get(f))
-        matched[f] = label
-        w = float(weights.get(f, 0.0))
-        num += w * sim
-        den += w
-    return (num / den if den > 0 else None), matched
+    matched = {f: attr_sim(f, q, (attrs or {}).get(f))[1] for f, q in specified(query_attrs).items()}
+    if not matched:
+        return None, matched
+    return sum(v == 'match' for v in matched.values()) / len(matched), matched
 
 
 def score(query_attrs, attrs):
-    """기록 하나의 검색 점수 S = 지정된 속성의 가중 평균 (0~1) → (S, matched_attrs). 지정한 속성이 없으면 0"""
+    """기록 하나의 검색 점수 S = 지정한 항목 중 맞은 비율 (0~1) → (S, matched_attrs). 지정한 항목이 없으면 0"""
     s, matched = attr_score(query_attrs, attrs)
     return (s or 0.0), matched
 

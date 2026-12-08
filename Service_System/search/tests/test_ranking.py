@@ -4,6 +4,7 @@ from django.test import SimpleTestCase
 
 from search import scoring, services
 from search.models import SearchCase, Sighting
+from search.vocab import field_values, merge_colors
 from .helpers import QUERY_ATTRS, T0, TARGET_ATTRS, SearchTestCase, cleanup_media, make_camera, make_sighting
 
 
@@ -12,21 +13,26 @@ def tearDownModule():
 
 
 class AttrScoreTest(SimpleTestCase):
-    def test_exact_partial_unknown_mismatch(self):
-        q = {'top_color': 'navy', 'bottom_color': 'black', 'gender': 'male', 'carry': 'cane', 'hat': None}
-        s = {'top_color': 'blue', 'bottom_color': 'black', 'gender': 'unknown', 'carry': 'umbrella'}
+    def test_score_is_ratio_of_exact_matches(self):
+        # 지정한 항목 중 똑같은 항목의 비율 (가중치·부분 점수 없음, unknown은 안 맞음)
+        q = {'top_color': 'blue', 'bottom_color': 'black', 'gender': 'male', 'carry': 'cane', 'hat': None}
+        s = {'top_color': 'gray', 'bottom_color': 'black', 'gender': 'unknown', 'carry': 'umbrella'}
         score, matched = scoring.attr_score(q, s)
-        self.assertEqual(matched, {'top_color': 'partial', 'bottom_color': 'match',
+        self.assertEqual(matched, {'top_color': 'mismatch', 'bottom_color': 'match',
                                    'gender': 'unknown', 'carry': 'mismatch'})
-        # 가중 평균: top_color 0.6(부분) · bottom_color 1 · gender 0.3(unknown) · carry 0
-        w = scoring.attr_weights()
-        expected = (w['top_color'] * 0.6 + w['bottom_color'] * 1 + w['gender'] * 0.3 + w['carry'] * 0) / \
-                   (w['top_color'] + w['bottom_color'] + w['gender'] + w['carry'])
-        self.assertAlmostEqual(score, expected, places=6)
+        self.assertEqual(score, 1 / 4)
 
-    def test_similarity_is_symmetric(self):
-        self.assertEqual(scoring.attr_sim('top_color', 'blue', 'navy'), scoring.attr_sim('top_color', 'navy', 'blue'))
-        self.assertEqual(scoring.attr_sim('top_type', 'padding', 'jacket')[0], 0.5)
+    def test_no_partial_scores(self):
+        self.assertEqual(scoring.attr_sim('top_type', 'padding', 'jacket'), (0.0, 'mismatch'))
+        self.assertEqual(scoring.attr_sim('top_color', 'gray', 'white'), (0.0, 'mismatch'))
+        self.assertEqual(scoring.attr_sim('top_color', 'gray', 'unknown'), (0.0, 'unknown'))
+
+    def test_navy_and_brown_are_merged_into_black(self):
+        # VLM이 거의 구분하지 못하는 남색·갈색은 어휘에서 빠지고 검정으로 봄 (옛 에지·앱 호환)
+        self.assertNotIn('navy', field_values('top_color'))
+        self.assertNotIn('brown', field_values('bottom_color'))
+        self.assertEqual(merge_colors({'top_color': 'navy', 'bottom_color': 'brown', 'gender': 'male'}),
+                         {'top_color': 'black', 'bottom_color': 'black', 'gender': 'male'})
 
     def test_no_specified_fields(self):
         self.assertEqual(scoring.attr_score({'gender': None}, {'gender': 'male'}), (None, {}))
@@ -49,7 +55,7 @@ class SamePersonTest(SimpleTestCase):
         return scoring.group_greedy(where, attrs)
 
     def test_same_attributes_merged_different_not(self):
-        other = {**TARGET_ATTRS, 'top_color': 'brown'}
+        other = {**TARGET_ATTRS, 'top_color': 'beige'}
         self.assertEqual(self.group([TARGET_ATTRS, TARGET_ATTRS, other, TARGET_ATTRS]), [[0, 1, 3], [2]])
 
     def test_only_cane_differs_is_another_person(self):
@@ -105,7 +111,7 @@ class RankingApiTest(SearchTestCase):
             make_sighting(c['cam02'], T0 + timedelta(seconds=240), TARGET_ATTRS).id,
             make_sighting(c['cam03'], T0 + timedelta(seconds=480), TARGET_ATTRS).id,
         ]
-        # 같은 옷이지만 지팡이가 없는 사람 → 다른 사람, 점수는 지팡이 몫만 낮음
+        # 같은 옷이지만 지팡이가 없는 사람 → 다른 사람, 점수는 지정한 7개 중 6개 = 0.857
         self.lookalike_ids = [
             make_sighting(c['cam04'], T0 + timedelta(seconds=100), {**TARGET_ATTRS, 'carry': 'none'}).id,
             make_sighting(c['cam01'], T0 + timedelta(seconds=300), {**TARGET_ATTRS, 'carry': 'none'}).id,
@@ -139,10 +145,9 @@ class RankingApiTest(SearchTestCase):
         self.assertEqual(top['last_sighting']['id'], self.target_ids[-1])
         self.assertEqual(top['matched_attrs']['top_color'], 'match')
         self.assertNotIn('hat', top['matched_attrs'])  # 검색어에 지정 안 한 필드는 빠짐
-        # 지팡이 없는 사람은 2위 한 명 (지팡이 몫만 빠진 점수)
-        w = scoring.attr_weights()
-        spec = [f for f, v in QUERY_ATTRS.items() if v is not None]
-        self.assertEqual(cands[1]['score'], round(1 - w['carry'] / sum(w[f] for f in spec), 4))
+        # 지팡이 없는 사람은 2위 한 명 (지정한 7개 중 6개)
+        self.assertEqual(sum(v is not None for v in QUERY_ATTRS.values()), 7)
+        self.assertEqual(cands[1]['score'], round(6 / 7, 4))
         self.assertEqual(sorted(self.route_ids(top['case_id'])[1]), self.lookalike_ids)
         # 후보끼리 기록이 겹치지 않고, 시간 필터에 걸린 기록과 속성이 거의 안 맞는 행인은 없음
         all_ids = sum(self.route_ids(top['case_id']), [])

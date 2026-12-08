@@ -32,11 +32,10 @@
 ## 2. 인상착의 어휘 — `common/attributes.json`
 
 - 필드: `gender, age_group, top_type, top_color, bottom_type, bottom_color, hat, bag, carry`
-- 색 필드(`top_color`, `bottom_color`)는 `colors` 팔레트 13색 사용
+- 색 필드(`top_color`, `bottom_color`)는 `colors` 팔레트 11색 사용. 남색·갈색은 VLM이 거의 구분하지 못해(정답률 12~14%, 대부분 검정으로 읽음) 뺐다: `merged_colors`(`navy`→`black`, `brown`→`black`)로 정답·옛 기록·어휘 밖 VLM 답을 바꾼다 (decisions D10)
 - `hat`, `bag`, `carry`는 `"none"`이 정상 값(없음)
 - VLM 출력에서는 각 필드에 `"unknown"`(안 보임/판단 불가) 허용. 정답·검색어에는 `"unknown"` 대신 `null`(미지정)
-- 비슷한 값 부분 점수: `similarity` (대칭). 목격 값이 `unknown`이면 `similarity.unknown_score`(0.3)
-- 속성 점수 가중치: `score_weights`
+- 부분 점수·항목별 가중치는 없다: 값이 똑같으면 맞음, 다르거나 `unknown`이면 안 맞음
 - 값마다 한글 표시 이름 `ko` (앱 스피너·칩, 에지 한국어 설명)
 
 ### 2.1 영어 정규 문장 — `common/sentence.py`
@@ -171,8 +170,8 @@ dataset/<scenario_id>/
 ```json
 {
   "id": 31, "case_id": 7, "rank": 1,
-  "score": 0.93,
-  "matched_attrs": {"gender": "match", "age_group": "match", "top_color": "match", "top_type": "partial",
+  "score": 0.86,
+  "matched_attrs": {"gender": "match", "age_group": "match", "top_color": "match", "top_type": "mismatch",
                     "bottom_color": "match", "carry": "mismatch"},
   "num_sightings": 4,
   "rep_sighting": { "...Sighting..." },
@@ -180,7 +179,7 @@ dataset/<scenario_id>/
   "confirmed": false
 }
 ```
-- `matched_attrs` 값: `match`(1.0) / `partial`(0 < 점수 < 1) / `mismatch`(0) / `unknown`(목격 값이 unknown). 검색어에 지정된 필드만 포함
+- `matched_attrs` 값: `match`(똑같음) / `mismatch`(다름) / `unknown`(목격 값이 unknown, 안 맞음으로 셈). 검색어에 지정된 필드만 포함
 
 **Case**
 ```json
@@ -225,7 +224,7 @@ dataset/<scenario_id>/
 
 - 응답 세부 규칙
   - 수색(Case)·후보·알림은 **만든 사람과 관리자만** 조회·수정(close, confirm) 가능. 다른 searcher의 수색은 목록에 안 보이고 접근 시 404
-  - 점수: 목격 기록마다 `S` = 검색어에 지정한 인상착의의 가중 평균 (`score_weights`, 비슷한 값은 부분 점수, 0~1 절대값). 사진 임베딩은 쓰지 않음
+  - 점수: 목격 기록마다 `S` = 검색어에 지정한 항목 중 목격 값이 똑같은 항목의 비율 (0~1 절대값, 9개를 다 지정하면 9개 중 7개 = 0.78). 가중치·부분 점수·사진 임베딩 없음
   - Candidate: `score` = 묶음 최고 S
   - 후보 최소 점수: 묶음 최고 S가 `MIN_SCORE` 미만이면 후보에서 뺀다. `candidates`가 빈 배열이면 = **"유사 후보 없음"** (앱은 그렇게 표시)
   - 후보 수 상한은 없다: 최고 S ≥ `MIN_SCORE`인 묶음을 전부 순위(`rank`)대로 준다. 순위 = 점수순, 같으면 대표 기록이 최근인 후보 먼저 (대표 기록 = 묶음에서 S가 가장 높고, 같으면 가장 최근 기록)

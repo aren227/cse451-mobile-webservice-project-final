@@ -80,7 +80,7 @@ cp ../common/attributes.json ../common/sentence.py search/vocab/
 | `search/models.py` | Camera, MapInfo, Sighting, SearchCase, Candidate(+CandidateSighting: 후보 ↔ 목격, 실시간으로 붙은 연결 `live` = 알림) |
 | `search/views.py`, `api_urls.py` | `/api/` 엔드포인트 (contracts §5.3) |
 | `search/services.py` | 후보 범위(시간 조건), 기록별 점수(`score_one`), 랭킹(같은 점수면 최근 목격 먼저), 수색 끝내기(`end_case`·"이 사람 맞음"), 새 목격의 후보 배정·알림(`on_new_sighting`), 트랙 upsert |
-| `search/scoring.py` | 검색 점수 S(인상착의 가중 평균), 같은 사람 규칙(인상착의 9개 모두 같음 + 이동 가능)과 탐욕 묶기 |
+| `search/scoring.py` | 검색 점수 S(지정한 인상착의 중 맞은 비율), 같은 사람 규칙(인상착의 9개 모두 같음 + 이동 가능)과 탐욕 묶기 |
 | `search/vocab/` | `common/attributes.json`, `common/sentence.py` 복사본 |
 | `search/management/commands/` | `seed_demo`, `purge_sightings`, `clear_sightings` |
 | `search/templates/` | 목격 기록 목록·상세, 로그인 화면 (blog 템플릿 상속) |
@@ -95,12 +95,12 @@ cp ../common/attributes.json ../common/sentence.py search/vocab/
 
 ## 검색 조정값
 
+목격 기록 점수 S = 검색어에 지정한 항목 중 목격 값이 똑같은 항목의 비율. 항목별 가중치·부분 점수 없음, 남색·갈색은 검정으로 합침 (D10).
 `mysite/settings.py`의 `SEARCH_CONFIG` 한 곳에 모여 있고 `scoring.conf()`로 읽는다. 사진 임베딩(CLIP)은 쓰지 않는다
 (인상착의가 같은 쌍에서 같은 사람과 다른 사람을 가르지 못함, `docs/report/decisions.md` D9).
 
 | 키 | 기본 | 의미 |
 |---|---|---|
-| `ATTR_WEIGHTS` | None | 목격 기록 점수 S = 검색어에 지정한 인상착의의 가중 평균 (0~1). None이면 attributes.json `score_weights` |
 | `MIN_SCORE` | 0.7 | 후보·알림 기준 하나: 묶음 최고 S가 이보다 낮으면 후보 아님(다 빠지면 빈 목록 = "유사 후보 없음"), 새 목격의 S가 이 이상이면 후보에 붙음 = 알림 |
 | `TIME_MARGIN_MIN` | 30 | 후보 범위: t_best ≥ 실종 시각 − 30분 (실종 시각이 없으면 모든 기록) |
 | `V_MAX`, `V_SLACK`, `D_SLACK_M` | 1.5 / 1.3 / 15 | 같은 사람 묶기 = 인상착의 9개가 모두 같음(기준값 없음) + 이동 가능 조건: 거리 ≤ V_MAX·V_SLACK·(두 트랙 사이 빈 시간) + D_SLACK_M. 같은 카메라에서 시간이 겹치는 두 트랙은 다른 사람 |
@@ -114,10 +114,9 @@ cp ../common/attributes.json ../common/sentence.py search/vocab/
 새로 붙은 연결(`CandidateSighting.live`)이 곧 알림이라 알림이 온 기록은 항상 후보 목록에 있다. "다시 검색"은 없다
 (새 목격이 실시간으로 붙으므로 필요 없고, 다시 묶으면 후보 id·알림 이력이 바뀐다).
 
-외형 점수는 고정 구간이라 S가 절대값이다 (수색 안 다른 기록과 상관없음) → 기준 하나(`MIN_SCORE`)로 후보와 알림을 판단.
-`MIN_SCORE` 0.7: 속성이 다 맞아도 외형이 덜 닮으면(코사인 0.2, S ≈ 0.66) 빠지고, 코사인 0.25(S ≈ 0.78)면 들어간다.
-S1~S3 평가 수색에서 찾는 사람의 최고 S가 최소 0.78이라 놓치는 수색이 없다(0.8이면 S3 28건 중 1건이 빠짐). 목록은 평균 15명 안팎,
-기준 이상 목격 중 찾는 사람 비율(알림 정확도)은 약 60%. 실제 영상에서 놓치는 사례가 나오면 다시 검토.
+S는 그 기록의 인상착의만으로 정해지는 절대값이다 (수색 안 다른 기록과 상관없음) → 기준 하나(`MIN_SCORE`)로 후보와 알림을 판단.
+`MIN_SCORE` 0.7 = 지정한 항목의 70% 이상이 맞아야 함 (9개를 다 지정하면 7개 이상). S1~S3 평가 수색 60건 중 놓침 1건
+(S3 P18: VLM이 성별·연령·상의 종류를 모두 틀려 9개 중 6개), 목록은 평균 9명 안팎. 0.6(9개 중 6개)이면 놓침 0, 목록 약 20명.
 
 ## 보존기간 (예약 작업)
 

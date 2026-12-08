@@ -7,7 +7,7 @@ from django.utils import timezone
 from rest_framework import serializers
 
 from .models import Camera, Candidate, SearchCase, Sighting
-from .vocab import FIELDS, field_values, unknown_value
+from .vocab import FIELDS, field_values, merge_colors, unknown_value
 
 
 # ---------------------------------------------------------------- 공통 필드
@@ -139,6 +139,7 @@ class SightingUploadSerializer(serializers.Serializer):
     def validate_attributes(self, value):
         if not isinstance(value, dict):
             raise serializers.ValidationError('속성 객체(JSON)여야 합니다.')
+        value = merge_colors(value)  # 옛 에지의 남색·갈색 → 검정
         unknown = unknown_value()
         out, errors = {}, []
         for f in FIELDS:
@@ -176,6 +177,7 @@ def normalize_query_attrs(value):
     extra = set(value) - set(FIELDS)
     if extra:
         raise serializers.ValidationError(f'알 수 없는 필드: {", ".join(sorted(extra))}')
+    value = merge_colors(value)  # 옛 앱의 남색·갈색 → 검정
     unknown = unknown_value()
     out, errors = {}, []
     for f in FIELDS:

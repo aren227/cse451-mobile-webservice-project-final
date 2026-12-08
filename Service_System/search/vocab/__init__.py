@@ -29,6 +29,12 @@ def unknown_value():
     return get_vocab()['unknown_value']
 
 
+def merge_colors(attrs):
+    """어휘에서 뺀 색(남색·갈색)을 합친 색(검정)으로 (옛 에지·앱·기록 호환). 다른 값은 그대로"""
+    merged = get_vocab().get('merged_colors', {})
+    return {f: (merged.get(v, v) if f in COLOR_FIELDS and isinstance(v, str) else v) for f, v in (attrs or {}).items()}
+
+
 def build_sentence(attrs):
     """속성 → 영어 정규 문장 (에지의 sentence_en과 같은 규칙)"""
     return _build_sentence(attrs or {}, get_vocab())
