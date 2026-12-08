@@ -21,12 +21,12 @@ Metrics (10초마다 edge_metrics.jsonl)
 | `tracker.py` | IoU + 등속 예측, ByteTrack식 2단계 매칭. 3프레임 연속 → 시작, 1.5초 안 보임 → 종료 |
 | `events.py` | 트랙 시작/종료 이벤트, 업로드 조건(≥1초, 최대 높이 ≥80px), 20초 넘는 트랙 중간 전송 |
 | `bestshot.py` | 품질 점수(크기×conf×완전성×(1−겹침)), 트랙별 최고 1장(F3, `events.shot_policy: first`면 첫 프레임 = 적용 전 비교용), 크롭(10% 여유, 세로 256)·프레임(가로 640, bbox) |
-| `attributes.py` | `OllamaVLM`(JSON 스키마 enum 강제, temperature 0) / `NullVLM`(VLM 없이) — 같은 메서드 `extract`·`check` |
+| `attributes.py` | `OllamaVLM`(JSON 스키마 enum 강제, temperature 0) / `NullVLM`(VLM 없이) — 같은 메서드 `extract`·`check`. 프롬프트의 색 목록과 "for navy, brown answer black" 안내는 어휘에서 만듦 |
 | `ai_worker.py` | 크롭 큐(`CropQueue`, 품질 높은 것부터) + AI 워커 스레드(VLM·multipart 필드·업로드) |
 | `uploader.py` | 토큰 인증 클라이언트(`ApiClient`) + `post_sighting`(`POST /api/sightings/`, 1·2·4초 재시도) |
 | `metrics.py` | contracts §6 지표 |
-| `vocab.py` | `common/attributes.json` + `common/sentence.py` 직접 사용 |
-| `bench_vlm.py` | VLM 모델 비교 (필드별 정확도·지연시간) |
+| `vocab.py` | `common/attributes.json` + `common/sentence.py` 직접 사용. VLM 출력 정리(`sanitize`): 어휘에서 뺀 색(`merged_colors`, navy·brown)은 black으로, 그 밖의 어휘 밖 값은 unknown |
+| `bench_vlm.py` | VLM 모델 비교 (필드별 정확도(완전 일치)·지연시간) |
 | `tests/` | 단위 테스트, 서버 스텁, 합성 테스트 영상 생성기 |
 
 ## 설치
@@ -120,7 +120,7 @@ export EDGE_PASSWORD=stub-pass                                    # 스텁도 �
 .venv/bin/python -m edge.bench_vlm --crops <크롭 폴더> --labels labels.json \
     --models qwen3-vl:4b-instruct,qwen3-vl:2b-instruct,gemma3:4b --out bench.json -v
 ```
-`labels.json`: `{"파일명.jpg": {"gender": "male", "top_color": "gray", ...}}` (모르는 필드는 null/생략).
+`labels.json`: `{"파일명.jpg": {"gender": "male", "top_color": "gray", ...}}` (모르는 필드는 null/생략). 정답의 navy·brown은 black으로 바꿔 비교하고, 점수는 완전 일치만 센다.
 모델은 하나씩 올리고 끝나면 내린다(keep_alive=0). Unity 데이터가 나오면 서버에 올라간 크롭(또는 스텁 `--save` 폴더의 `*_crop.jpg`) + GT 속성(manifest `persons`)으로 다시 측정할 것.
 
 ### 2026-12-05 측정 (M4 16GB, Unity·다른 작업 실행 중)

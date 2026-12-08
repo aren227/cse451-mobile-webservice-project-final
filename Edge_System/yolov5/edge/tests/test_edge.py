@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 
 from edge.ai_worker import AIWorker, CropQueue
-from edge.attributes import NullVLM, merge_yolo_items
+from edge.attributes import PROMPT, NullVLM, merge_yolo_items
 from edge.bestshot import BestShotBuffer, Shot, crop_image, frame_image, quality
 from edge.metrics import Metrics
 from edge.timeutil import file_time, iso_ms, parse_iso
@@ -31,9 +31,18 @@ def test_sentence_vectors(tv):
 def test_schema_and_sanitize():
     s = json_schema()
     assert s["required"] == FIELDS
-    assert UNKNOWN in s["properties"]["top_color"]["enum"] and "navy" in s["properties"]["top_color"]["enum"]
+    enum = s["properties"]["top_color"]["enum"]
+    assert enum == list(VOCAB["colors"]) + [UNKNOWN] and "navy" not in enum and "brown" not in enum
     out = sanitize({"gender": "male", "top_color": "teal", "hat": None})
     assert out["gender"] == "male" and out["top_color"] == UNKNOWN and out["hat"] == UNKNOWN and len(out) == 9
+
+
+def test_sanitize_merged_colors():
+    # 어휘에서 뺀 색(navy·brown)은 black 으로, 색이 아닌 필드는 바꾸지 않음
+    out = sanitize({"top_color": "navy", "bottom_color": "brown", "gender": "navy", "bag": ["x"]})
+    assert out["top_color"] == "black" and out["bottom_color"] == "black"
+    assert out["gender"] == UNKNOWN and out["bag"] == UNKNOWN
+    assert "Colors: black white gray red orange yellow green blue purple pink beige; for navy, brown answer black." in PROMPT
 
 
 def test_describe_ko_and_yolo_merge():

@@ -2,6 +2,7 @@
 
     python -m edge.bench_vlm --crops runs/crops --labels labels.json --models qwen3-vl:4b-instruct,gemma3:4b
 labels.json 형식: {"파일명.jpg": {"gender": "male", "top_color": "gray", ... (모르는 필드는 null 또는 생략)}}
+정답의 합친 색(attributes.json merged_colors, 예: navy·brown)은 대신 쓰는 색(black)으로 바꿔 비교. 점수는 완전 일치만.
 모델은 한 번에 하나만 올리고, 끝나면 내림 (keep_alive=0) → 메모리 절약.
 """
 import argparse
@@ -14,18 +15,7 @@ import cv2
 import numpy as np
 
 from .attributes import OllamaVLM
-from .vocab import FIELDS, UNKNOWN, VOCAB
-
-
-def sim(field, a, b):
-    """부분 점수 (attributes.json similarity)"""
-    if a == b:
-        return 1.0
-    key = "colors" if field in ("top_color", "bottom_color") else field
-    for x, y, s in VOCAB["similarity"].get(key, []):
-        if {x, y} == {a, b}:
-            return s
-    return 0.0
+from .vocab import FIELDS, UNKNOWN, merge_color
 
 
 def bench_model(model, files, labels, args):
@@ -50,14 +40,13 @@ def bench_model(model, files, labels, args):
            "unknown_rate": round(sum(v == UNKNOWN for r in rows for v in r["attrs"].values()) / (9 * len(rows)), 3),
            "rows": rows}
     if labels:
-        acc, part = {}, {}
+        acc = {}
         for f in FIELDS:
-            pairs = [(labels[r["file"]][f], r["attrs"][f]) for r in rows
+            pairs = [(merge_color(f, labels[r["file"]][f]), r["attrs"][f]) for r in rows
                      if r["file"] in labels and labels[r["file"]].get(f) is not None]
             if pairs:
                 acc[f] = round(sum(g == p for g, p in pairs) / len(pairs), 3)
-                part[f] = round(sum(sim(f, g, p) for g, p in pairs) / len(pairs), 3)
-        res["acc"], res["partial"] = acc, part
+        res["acc"] = acc
         res["acc_mean"] = round(statistics.mean(acc.values()), 3) if acc else None
     return res
 
@@ -90,10 +79,10 @@ def main():
         print(f"{r['model']:<24}{r['cold_sec']:>8.2f}{r['lat_mean']:>9.2f}{r['lat_p50']:>8.2f}{r['lat_max']:>8.2f}"
               f"{r['unknown_rate']:>6.2f}{acc:>7}")
     if labels:
-        print("\n필드별 정확도 (완전 일치 / 부분 점수)")
+        print("\n필드별 정확도 (완전 일치)")
         print(f"{'field':<14}" + "".join(f"{r['model'][:22]:>24}" for r in results))
         for f in FIELDS:
-            cells = [f"{r['acc'].get(f, float('nan')):.2f} / {r['partial'].get(f, float('nan')):.2f}" for r in results]
+            cells = [f"{r['acc'].get(f, float('nan')):.2f}" for r in results]
             print(f"{f:<14}" + "".join(f"{c:>24}" for c in cells))
     if args.out:
         Path(args.out).write_text(json.dumps(results, ensure_ascii=False, indent=1))
